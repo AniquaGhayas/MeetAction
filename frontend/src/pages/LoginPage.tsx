@@ -12,11 +12,11 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
   const [authError, setAuthError] = useState<string | null>(null);
 
   const handleGoogleSignIn = () => {
-    console.log('Initiating Google SSO flow...');
+    console.log('Google OAuth flow will be configured in integration phase');
   };
 
   const handleAtlassianSignIn = () => {
-    console.log('Initiating Atlassian Jira SSO flow...');
+    console.log('Atlassian OAuth flow will be configured in integration phase');
   };
 
   const handleEmailSignIn = async (credentials: { email: string; password: string; rememberDevice: boolean }) => {

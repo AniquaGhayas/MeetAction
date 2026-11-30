@@ -382,6 +382,12 @@ export const TranscriptReviewView: React.FC<TranscriptReviewViewProps> = ({
             </div>
           </div>
           <div className="flex items-center gap-space-sm shrink-0 w-full lg:w-auto justify-end">
+            {loading && (
+              <span className="text-primary text-label-sm inline-flex items-center gap-1 animate-pulse mr-2">
+                <span className="material-symbols-outlined text-[16px] animate-spin">sync</span>
+                Loading real data...
+              </span>
+            )}
             <button
               className="px-space-md py-2 rounded-lg bg-surface-container-low hover:bg-surface-container font-label-md text-label-md text-on-surface transition-colors inline-flex items-center gap-1.5 shadow-sm cursor-pointer"
               type="button"

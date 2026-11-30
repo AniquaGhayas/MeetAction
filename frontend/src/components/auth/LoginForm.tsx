@@ -4,7 +4,8 @@ interface LoginFormProps {
   onSubmit?: (credentials: { email: string; password: string; rememberDevice: boolean }) => Promise<void> | void;
 }
 
-export const LoginForm: React.FC<LoginFormProps> = ({ onSubmit }) => {
+export const LoginForm: React.FC<LoginFormProps> = ({ onSubmit, errorMessage: externalError }) => {
+  const [isRegister, setIsRegister] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [rememberDevice, setRememberDevice] = useState(true);
@@ -25,6 +26,8 @@ export const LoginForm: React.FC<LoginFormProps> = ({ onSubmit }) => {
     }
   };
 
+  const error = localError || externalError;
+
   const getButtonText = () => {
     switch (status) {
       case 'authenticating':
@@ -32,10 +35,47 @@ export const LoginForm: React.FC<LoginFormProps> = ({ onSubmit }) => {
       default:
         return 'Sign In to Workspace';
     }
+    return isRegister ? 'Create Workspace Account' : 'Sign In to Workspace';
   };
 
   return (
     <form className="flex flex-col gap-4" onSubmit={handleSubmit}>
+      {/* Error Feedback Banner */}
+      {error && (
+        <div className="p-3 rounded-lg bg-error-container/20 border border-error/40 text-error text-body-sm flex items-start gap-2 animate-fadeIn">
+          <span className="material-symbols-outlined text-[18px] shrink-0 mt-0.5">error</span>
+          <span>{error}</span>
+        </div>
+      )}
+
+      {/* Mode Switch (Sign In vs Register) */}
+      <div className="flex items-center justify-center p-1 rounded-lg bg-surface-container-low border border-surface-variant/40 text-label-sm">
+        <button
+          type="button"
+          onClick={() => {
+            setIsRegister(false);
+            setLocalError(null);
+          }}
+          className={`flex-1 py-1.5 rounded-md font-medium transition-all ${
+            !isRegister ? 'bg-surface-container-lowest text-primary shadow-xs' : 'text-secondary hover:text-on-surface'
+          }`}
+        >
+          Sign In
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setIsRegister(true);
+            setLocalError(null);
+          }}
+          className={`flex-1 py-1.5 rounded-md font-medium transition-all ${
+            isRegister ? 'bg-surface-container-lowest text-primary shadow-xs' : 'text-secondary hover:text-on-surface'
+          }`}
+        >
+          Create Account
+        </button>
+      </div>
+
       {/* Work Email Field */}
       <div className="flex flex-col gap-1.5">
         <label
@@ -43,7 +83,7 @@ export const LoginForm: React.FC<LoginFormProps> = ({ onSubmit }) => {
           className="font-label-md text-label-md text-on-surface font-medium flex items-center justify-between"
         >
           <span>Work Email</span>
-          <span className="text-secondary text-[11px]">Domain SSO enabled</span>
+          <span className="text-secondary text-[11px]">Secure &amp; encrypted</span>
         </label>
         <div className="relative flex items-center">
           <span className="material-symbols-outlined absolute left-3 text-secondary text-[18px] pointer-events-none select-none">
@@ -68,12 +108,14 @@ export const LoginForm: React.FC<LoginFormProps> = ({ onSubmit }) => {
           <label htmlFor="userPassword" className="font-label-md text-label-md text-on-surface font-medium">
             Password
           </label>
-          <a
-            href="#forgot-password"
-            className="font-label-md text-label-md text-primary hover:text-primary-container transition-colors"
-          >
-            Forgot password?
-          </a>
+          {!isRegister && (
+            <a
+              href="#forgot-password"
+              className="font-label-md text-label-md text-primary hover:text-primary-container transition-colors"
+            >
+              Forgot password?
+            </a>
+          )}
         </div>
         <div className="relative flex items-center">
           <span className="material-symbols-outlined absolute left-3 text-secondary text-[18px] pointer-events-none select-none">
@@ -84,6 +126,7 @@ export const LoginForm: React.FC<LoginFormProps> = ({ onSubmit }) => {
             name="password"
             type={showPassword ? 'text' : 'password'}
             required
+            minLength={6}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             placeholder="••••••••••••"
