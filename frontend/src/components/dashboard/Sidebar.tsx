@@ -1,5 +1,4 @@
 import React from 'react';
-import { ThemeToggle } from '../common/ThemeToggle';
 
 interface SidebarProps {
   currentTab?: string;
@@ -15,29 +14,29 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const navItems = [
     { id: 'dashboard', label: 'Dashboard', icon: 'grid_view' },
     { id: 'capture-and-ingest', label: 'Capture & Ingest', icon: 'mic' },
-    { id: 'transcript-review', label: 'Transcript Review', icon: 'description', badge: 3 },
+    { id: 'transcript-review', label: 'Transcript Review', icon: 'description' },
     { id: 'integrations-and-settings', label: 'Integrations & Settings', icon: 'tune' },
   ];
 
   return (
-    <aside className="fixed left-0 top-0 h-full w-64 bg-surface-container-lowest shadow-[0_1px_8px_rgba(0,0,0,0.04)] z-50 flex flex-col justify-between">
+    <aside className="fixed left-0 top-0 h-full w-64 bg-surface-container-lowest border-r border-surface-variant/30 z-50 flex flex-col justify-between">
       <div className="flex flex-col">
         {/* Workspace Switcher */}
-        <div className="h-16 px-space-md flex items-center gap-space-sm bg-surface-container-lowest border-b border-surface-variant/40">
+        <div className="h-16 px-4 flex items-center gap-2 bg-surface-container-lowest border-b border-surface-variant/30">
           <button
             type="button"
-            className="w-full flex items-center justify-between px-space-sm py-space-xs rounded-lg hover:bg-surface-container-low transition-colors cursor-pointer"
+            className="w-full flex items-center justify-between px-2 py-1.5 rounded hover:bg-surface-container-low transition-colors cursor-pointer"
           >
-            <div className="flex items-center gap-space-sm min-w-0">
-              <div className="w-7 h-7 rounded bg-secondary-container text-on-secondary-fixed flex items-center justify-center font-headline-sm text-headline-sm font-semibold shrink-0">
-                A
+            <div className="flex items-center gap-2 min-w-0">
+              <div className="w-7 h-7 rounded bg-secondary-container text-on-secondary-fixed flex items-center justify-center font-heading text-sm font-semibold shrink-0">
+                M
               </div>
               <div className="flex flex-col text-left truncate">
-                <span className="font-label-md text-label-md text-on-surface font-semibold truncate">
-                  Acme Corp Eng
+                <span className="font-heading text-xs text-on-surface font-semibold truncate">
+                  MeetAction Workspace
                 </span>
-                <span className="font-label-sm text-label-sm text-on-surface-variant truncate">
-                  Executive Workspace
+                <span className="font-serif text-[11px] text-on-surface-variant truncate">
+                  Team Workspace
                 </span>
               </div>
             </div>
@@ -48,8 +47,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </div>
 
         {/* Navigation */}
-        <div className="px-space-md py-space-sm">
-          <nav className="flex flex-col gap-space-xs">
+        <div className="px-3 py-3">
+          <nav className="flex flex-col gap-1">
             {navItems.map((item) => {
               const isActive = currentTab === item.id;
               return (
@@ -57,27 +56,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   key={item.id}
                   type="button"
                   onClick={() => onTabChange?.(item.id)}
-                  className={`w-full flex items-center justify-between px-space-md py-space-xs rounded-lg transition-colors cursor-pointer text-left ${
+                  className={`w-full flex items-center justify-between px-3 py-2 rounded transition-colors cursor-pointer text-left ${
                     isActive
-                      ? 'bg-primary text-on-primary font-medium shadow-sm'
-                      : 'font-body-md text-body-md text-on-surface-variant hover:bg-surface-container hover:text-on-surface'
+                      ? 'bg-primary text-on-primary font-heading font-medium'
+                      : 'font-heading text-xs text-on-surface-variant hover:bg-surface-container hover:text-on-surface'
                   }`}
                 >
-                  <div className="flex items-center gap-space-sm min-w-0">
-                    <span className="material-symbols-outlined text-[20px]">{item.icon}</span>
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className="material-symbols-outlined text-[18px]">{item.icon}</span>
                     <span className="truncate">{item.label}</span>
                   </div>
-                  {item.badge && (
-                    <span
-                      className={`px-space-xs py-0.5 rounded-full font-label-sm text-label-sm font-semibold ${
-                        isActive
-                          ? 'bg-on-primary/20 text-on-primary'
-                          : 'bg-secondary-container text-on-secondary-fixed'
-                      }`}
-                    >
-                      {item.badge}
-                    </span>
-                  )}
                 </button>
               );
             })}
@@ -85,66 +73,34 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </div>
       </div>
 
-      <div className="flex flex-col gap-space-xs">
-        {/* Theme Mode Switcher in Sidebar */}
-        <div className="px-space-md">
-          <ThemeToggle variant="sidebar" />
-        </div>
-
+      <div className="flex flex-col">
         {/* User Info / Sign Out */}
-        <div className="p-space-md bg-surface-container-low border-t border-surface-container-highest/60">
-          <div className="flex items-center justify-between p-space-xs rounded-lg bg-surface-container-lowest shadow-[0_1px_8px_rgba(0,0,0,0.04)] border border-surface-container-highest/30">
-          <div className="flex items-center gap-space-sm min-w-0">
-            <div className="w-8 h-8 rounded-full bg-primary/20 text-primary flex items-center justify-center font-label-md text-label-md font-bold shrink-0">
-              {(() => {
-                const uStr = localStorage.getItem('user');
-                if (uStr) {
-                  try {
-                    const u = JSON.parse(uStr);
-                    return (u.email || 'US').slice(0, 2).toUpperCase();
-                  } catch {}
-                }
-                return 'MA';
-              })()}
+        <div className="p-3 bg-surface-container-low border-t border-surface-variant/30">
+          <div className="flex items-center justify-between p-2 rounded bg-surface-container-lowest border border-surface-variant/30">
+            <div className="flex items-center gap-2 min-w-0">
+              <div className="w-7 h-7 rounded bg-secondary-container text-on-secondary-fixed flex items-center justify-center font-heading text-xs font-semibold shrink-0">
+                U
+              </div>
+              <div className="flex flex-col truncate">
+                <span className="font-heading text-xs text-on-surface font-semibold truncate">
+                  Workspace User
+                </span>
+                <span className="font-serif text-[11px] text-on-surface-variant truncate">
+                  user@meetaction.local
+                </span>
+              </div>
             </div>
-            <div className="flex flex-col truncate">
-              <span className="font-label-md text-label-md text-on-surface font-semibold truncate">
-                {(() => {
-                  const uStr = localStorage.getItem('user');
-                  if (uStr) {
-                    try {
-                      const u = JSON.parse(uStr);
-                      return u.email.split('@')[0];
-                    } catch {}
-                  }
-                  return 'Workspace User';
-                })()}
-              </span>
-              <span className="font-label-sm text-label-sm text-on-surface-variant truncate">
-                {(() => {
-                  const uStr = localStorage.getItem('user');
-                  if (uStr) {
-                    try {
-                      const u = JSON.parse(uStr);
-                      return u.email;
-                    } catch {}
-                  }
-                  return 'Active Session';
-                })()}
-              </span>
-            </div>
+            <button
+              type="button"
+              onClick={onSignOut}
+              className="text-on-surface-variant hover:text-primary p-1 rounded hover:bg-surface-container transition-colors cursor-pointer"
+              title="Sign out of MeetAction"
+            >
+              <span className="material-symbols-outlined text-[18px]">logout</span>
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={onSignOut}
-            className="text-on-surface-variant hover:text-error p-1.5 rounded hover:bg-surface-container transition-colors cursor-pointer"
-            title="Sign out of MeetAction"
-          >
-            <span className="material-symbols-outlined text-[18px]">logout</span>
-          </button>
         </div>
       </div>
-    </div>
-  </aside>
-);
+    </aside>
+  );
 };

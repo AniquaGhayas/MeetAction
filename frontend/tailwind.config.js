@@ -57,35 +57,40 @@ export default {
         "tertiary-fixed-dim": "rgb(var(--color-tertiary-fixed-dim) / <alpha-value>)",
       },
       borderRadius: {
-        "DEFAULT": "0.25rem",
-        "lg": "0.5rem",
-        "xl": "0.75rem",
-        "full": "9999px"
+        "none": "0px",
+        "sm": "2px",
+        "DEFAULT": "4px",
+        "md": "6px",
+        "lg": "8px",
+        "xl": "8px",
+        "full": "8px"
       },
       spacing: {
-        "gutter-mobile": "0.75rem",
-        "gutter": "1.25rem",
-        "margin": "2rem",
-        "space-lg": "1.25rem",
-        "margin-mobile": "1rem",
-        "space-xl": "2rem",
-        "space-md": "0.875rem",
-        "space-xs": "0.25rem",
-        "space-sm": "0.5rem"
+        "gutter-mobile": "0.75rem", // 12px
+        "gutter": "1.25rem",        // 20px
+        "margin": "2rem",           // 32px
+        "space-lg": "1.5rem",       // 24px (4-pt grid)
+        "margin-mobile": "1rem",    // 16px
+        "space-xl": "2rem",         // 32px
+        "space-md": "1rem",         // 16px (4-pt grid)
+        "space-xs": "0.25rem",      // 4px
+        "space-sm": "0.5rem"        // 8px
       },
       fontFamily: {
-        "sans": ["Geist", "sans-serif"],
-        "headline-sm": ["Geist", "sans-serif"],
-        "headline-lg-mobile": ["Geist", "sans-serif"],
-        "body-md": ["Geist", "sans-serif"],
-        "body-lg": ["Geist", "sans-serif"],
-        "display": ["Geist", "sans-serif"],
-        "label-sm": ["Geist", "sans-serif"],
-        "display-mobile": ["Geist", "sans-serif"],
-        "headline-md": ["Geist", "sans-serif"],
-        "headline-lg": ["Geist", "sans-serif"],
-        "label-md": ["Geist", "sans-serif"],
-        "body-sm": ["Geist", "sans-serif"]
+        "sans": ["'Space Grotesk'", "sans-serif"],
+        "serif": ["'IBM Plex Serif'", "Georgia", "serif"],
+        "heading": ["'Space Grotesk'", "sans-serif"],
+        "display": ["'Space Grotesk'", "sans-serif"],
+        "display-mobile": ["'Space Grotesk'", "sans-serif"],
+        "headline-lg": ["'Space Grotesk'", "sans-serif"],
+        "headline-lg-mobile": ["'Space Grotesk'", "sans-serif"],
+        "headline-md": ["'Space Grotesk'", "sans-serif"],
+        "headline-sm": ["'Space Grotesk'", "sans-serif"],
+        "label-md": ["'Space Grotesk'", "sans-serif"],
+        "label-sm": ["'Space Grotesk'", "sans-serif"],
+        "body-lg": ["'IBM Plex Serif'", "Georgia", "serif"],
+        "body-md": ["'IBM Plex Serif'", "Georgia", "serif"],
+        "body-sm": ["'IBM Plex Serif'", "Georgia", "serif"]
       },
       fontSize: {
         "headline-sm": ["18px", { lineHeight: "24px", letterSpacing: "-0.005em", fontWeight: "600" }],

@@ -6,19 +6,19 @@ interface DispatchWidgetsProps {
 
 export const DispatchWidgets: React.FC<DispatchWidgetsProps> = ({ onOpenIntegrations }) => {
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-3 gap-space-md">
-      {/* Auto-Dispatch Card */}
-      <div className="lg:col-span-2 bg-surface-container-lowest rounded-xl p-space-lg shadow-sm flex flex-col sm:flex-row items-center justify-between gap-space-md border border-surface-variant/30">
-        <div className="flex items-center gap-space-md">
-          <div className="w-12 h-12 rounded-xl bg-primary-fixed flex items-center justify-center text-primary shrink-0 shadow-xs">
-            <span className="material-symbols-outlined text-[28px]">bolt</span>
+    <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+      {/* Task Export Card */}
+      <div className="lg:col-span-2 bg-surface-container-lowest rounded p-6 shadow-sm flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border border-surface-variant/30">
+        <div className="flex items-start gap-4">
+          <div className="w-10 h-10 rounded bg-surface-container flex items-center justify-center text-primary shrink-0">
+            <span className="material-symbols-outlined text-[24px]">send</span>
           </div>
-          <div className="flex flex-col">
-            <span className="font-headline-sm text-headline-sm text-on-surface font-semibold">
-              Auto-Dispatch Active
+          <div className="flex flex-col text-left">
+            <span className="font-heading text-base text-on-surface font-semibold">
+              Issue Tracker Export
             </span>
-            <span className="font-body-sm text-body-sm text-secondary">
-              Identified tickets are assigned with priority tags based on speaker sentiment and deadlines.
+            <span className="font-serif text-sm text-secondary">
+              Push approved action items to Jira or Trello with assigned owners and due dates.
             </span>
           </div>
         </div>
@@ -26,51 +26,45 @@ export const DispatchWidgets: React.FC<DispatchWidgetsProps> = ({ onOpenIntegrat
         <button
           type="button"
           onClick={onOpenIntegrations}
-          className="flex items-center gap-space-sm shrink-0 px-3 py-1.5 rounded-lg hover:bg-surface-container-low transition-colors cursor-pointer border border-transparent hover:border-surface-variant/40"
+          className="flex items-center gap-2 shrink-0 px-3 py-2 rounded border border-surface-variant/40 hover:bg-surface-container-low transition-colors cursor-pointer"
           title="Configure Integrations & Settings"
         >
-          <span className="font-label-sm text-label-sm text-secondary uppercase tracking-wider font-semibold">
+          <span className="font-heading text-xs text-secondary uppercase tracking-wider font-semibold">
             Integrations
           </span>
-          <div className="flex items-center -space-x-2">
+          <div className="flex items-center gap-1">
             <span
-              className="w-7 h-7 rounded-full bg-surface-container flex items-center justify-center text-on-surface font-label-sm text-label-sm font-bold shadow-sm"
-              title="Jira Cloud"
+              className="w-6 h-6 rounded bg-surface-container flex items-center justify-center text-on-surface font-heading text-xs font-bold"
+              title="Jira"
             >
               J
             </span>
             <span
-              className="w-7 h-7 rounded-full bg-secondary-container flex items-center justify-center text-on-secondary-fixed font-label-sm text-label-sm font-bold shadow-sm"
+              className="w-6 h-6 rounded bg-secondary-container flex items-center justify-center text-on-secondary-fixed font-heading text-xs font-bold"
               title="Trello"
             >
               T
-            </span>
-            <span
-              className="w-7 h-7 rounded-full bg-primary-fixed flex items-center justify-center text-primary font-label-sm text-label-sm font-bold shadow-sm"
-              title="Notion"
-            >
-              N
             </span>
           </div>
           <span className="material-symbols-outlined text-secondary text-[16px]">chevron_right</span>
         </button>
       </div>
 
-      {/* Sync Engine Health */}
-      <div className="bg-surface-container-lowest rounded-xl p-space-lg shadow-sm flex items-center justify-between border border-surface-variant/30">
+      {/* Connection Status Card */}
+      <div className="bg-surface-container-lowest rounded p-6 shadow-sm flex items-center justify-between border border-surface-variant/30 text-left">
         <div className="flex flex-col">
-          <span className="font-label-sm text-label-sm text-secondary uppercase tracking-wider font-semibold">
-            Sync Engine Health
+          <span className="font-heading text-xs text-secondary uppercase tracking-wider font-semibold">
+            Service Connection
           </span>
-          <span className="font-headline-sm text-headline-sm text-on-surface font-semibold mt-1">
-            100% Operational
+          <span className="font-heading text-base text-on-surface font-semibold mt-1">
+            Atlassian &amp; Trello
           </span>
-          <span className="font-body-sm text-body-sm text-secondary mt-0.5">
-            Last sync 4 mins ago
+          <span className="font-serif text-xs text-secondary mt-0.5">
+            REST API &amp; OAuth 2.0 endpoints
           </span>
         </div>
-        <div className="w-10 h-10 rounded-full bg-surface-container-low flex items-center justify-center text-primary shadow-xs">
-          <span className="material-symbols-outlined text-[22px]">check_circle</span>
+        <div className="w-9 h-9 rounded bg-surface-container flex items-center justify-center text-primary">
+          <span className="material-symbols-outlined text-[20px]">link</span>
         </div>
       </div>
     </div>

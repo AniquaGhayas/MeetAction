@@ -1,0 +1,31 @@
+Category,Test Case ID,Feature / Module,Test Description,Expected Result,Status
+Environment & Auth,TC-01,Server Health Check,GET /api/health endpoint response,Returns HTTP 200 with status ok and uptime,PASSED
+Environment & Auth,TC-02,Token Encryption,AES-256-GCM crypto utility,Encrypts and decrypts OAuth tokens securely,PASSED
+Environment & Auth,TC-03,Database Layer,PostgreSQL (Supabase) via Prisma,Performs user and meeting CRUD operations,PASSED
+Environment & Auth,TC-04,Background Queue,Upstash Redis + BullMQ broker,Establishes TLS connection and acknowledges PING,PASSED
+Environment & Auth,TC-05,User Registration,POST /api/auth/register,Hashes password with bcrypt and creates user,PASSED
+Environment & Auth,TC-06,User Authentication,POST /api/auth/login,Validates credentials and returns signed JWT,PASSED
+Environment & Auth,TC-07,Session Guard,JWT Auth Middleware (GET /api/auth/me),Blocks unauthenticated requests and permits valid JWT,PASSED
+Core Pipeline,TC-08,Transcript Ingestion,POST /api/meetings (Text input),Creates meeting record and returns 201 with meetingId,PASSED
+Core Pipeline,TC-09,Job Enqueueing,BullMQ meeting-processing queue,Enqueues extraction job without blocking HTTP response,PASSED
+Core Pipeline,TC-10,Status Polling,GET /api/meetings/:id,Tracks meeting progression (processing to ready_for_review),PASSED
+Core Pipeline,TC-11,Schema Validation,Zod ExtractionResultSchema,Enforces strict structured JSON output from LLM,PASSED
+Core Pipeline,TC-12,Item Extraction Retrieval,GET /api/meetings/:id/items,Returns list of candidate action items,PASSED
+Core Pipeline,TC-13,Action Item Editing,PATCH /api/meetings/:id/items/:itemId,Updates task status description and due date,PASSED
+Core Pipeline,TC-14,Resilience & Catching,LLM Provider Error Catching,Gracefully marks meeting as failed on API quota error,PASSED
+Audio & Storage,TC-15,Multipart Audio Upload,POST /api/meetings (Multipart WAV),Uploads audio file to storage and creates record,PASSED
+Audio & Storage,TC-16,Audio Pipeline Queuing,Asynchronous Audio Job Queue,Triggers transcribing state and queues job,PASSED
+Audio & Storage,TC-17,STT Transcription,Whisper / Fallback Transcriber,Extracts speaker turns and full transcript,PASSED
+Dispatch & Tracker,TC-18,Jira Projects API,GET /api/integrations/jira/projects,Fetches accessible Jira Cloud project keys,PASSED
+Dispatch & Tracker,TC-19,Jira Issue Types,GET /api/integrations/jira/issuetypes,Fetches available issue types (Task Bug Story),PASSED
+Dispatch & Tracker,TC-20,Jira Handshake,POST /api/integrations/jira/test,Verifies OAuth 2.0 Webhook handshake (HTTP 200),PASSED
+Dispatch & Tracker,TC-21,Trello Boards API,GET /api/integrations/trello/boards,Fetches accessible Trello workspace boards,PASSED
+Dispatch & Tracker,TC-22,Trello Lists API,GET /api/integrations/trello/lists,Fetches board columns (Backlog In Progress Done),PASSED
+Dispatch & Tracker,TC-23,Trello Handshake,POST /api/integrations/trello/test,Verifies user token validity (+90 days),PASSED
+Dispatch & Tracker,TC-24,OAuth Start URLs,GET /api/auth/jira & /api/auth/trello,Generates valid 3LO authorization URLs,PASSED
+Dispatch & Tracker,TC-25,Push Dispatch Endpoint,POST /api/meetings/:id/push,Dispatches approved items to target trackers,PASSED
+Dispatch & Tracker,TC-26,Multi-Tracker Creation,Simultaneous Jira & Trello Sync,Creates Jira ticket and Trello card concurrently,PASSED
+Dispatch & Tracker,TC-27,Ticket Linking,ActionItem status & URL sync,Stores external issue IDs and clickable URLs,PASSED
+Build & Compilation,TC-28,Backend Type Safety,TypeScript tsc --noEmit,Zero TypeScript compiler errors in backend,PASSED
+Build & Compilation,TC-29,Frontend Type Safety,TypeScript tsc -b,Zero TypeScript compiler errors in frontend,PASSED
+Build & Compilation,TC-30,Frontend Production Build,Vite Production Bundle,Successfully bundles all 35 modules into dist,PASSED

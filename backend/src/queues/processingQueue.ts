@@ -1,160 +1,165 @@
-import { Queue, Worker, Job } from 'bullmq';
-import IORedis from 'ioredis';
-import { config } from '../config';
-import prisma from '../db/prisma';
-import { extractActionItemsFromTranscript } from '../services/llmExtraction';
+import { db } from '../db';
+import { transcribeAudio } from '../services/speechToText';
+import { extractActionItems } from '../services/llmExtraction';
+import { getAudioFilePath, uploadToS3 } from '../services/storage';
 
-// Upstash Redis connection options
-const redisOptions = {
-  maxRetriesPerRequest: null,
-  enableReadyCheck: false,
-  tls: config.redisUrl.startsWith('rediss://') ? { rejectUnauthorized: false } : undefined,
-};
-
-export const redisConnection = new IORedis(config.redisUrl, redisOptions);
-
-redisConnection.on('connect', () => {
-  console.log('✅ Connected to Upstash Redis for BullMQ');
-});
-
-redisConnection.on('error', (err) => {
-  console.error('❌ Redis connection error:', err.message);
-});
-
-export const QUEUE_NAME = 'meeting-processing';
-
-// Processing Queue
-export const processingQueue = new Queue(QUEUE_NAME, {
-  connection: redisConnection,
-});
-
-export interface ProcessingJobData {
+export interface ProcessingJob {
   meetingId: string;
-  sourceType: 'text' | 'file' | 'audio';
-  transcriptText?: string;
-  audioFileUrl?: string;
-  timestamp: string;
 }
 
-// Processing Worker (Phase 2: Extracts action items via LLM & updates DB)
-export const processingWorker = new Worker<ProcessingJobData>(
-  QUEUE_NAME,
-  async (job: Job<ProcessingJobData>) => {
-    const { meetingId, sourceType } = job.data;
-    console.log(`📥 [Worker] Starting job ${job.id} for meeting ${meetingId} (source: ${sourceType})`);
+class ProcessingQueue {
+  private queue: ProcessingJob[] = [];
+  private isProcessing = false;
+
+  async enqueue(job: ProcessingJob) {
+    console.log(`[Queue] Enqueued job for meeting: ${job.meetingId}`);
+    this.queue.push(job);
+    this.processNext();
+  }
+
+  private async processNext() {
+    if (this.isProcessing || this.queue.length === 0) {
+      return;
+    }
+
+    this.isProcessing = true;
+    const job = this.queue.shift()!;
 
     try {
-      await job.updateProgress(10);
-
-      // 1. Fetch meeting record
-      const meeting = await prisma.meeting.findUnique({
-        where: { id: meetingId },
-      });
-
-      if (!meeting) {
-        throw new Error(`Meeting not found for ID: ${meetingId}`);
+      await this.runJob(job);
+    } catch (err) {
+      console.error(`[Queue] Failed processing job for meeting ${job.meetingId}:`, err);
+      db.updateMeeting(job.meetingId, { status: 'failed' });
+    } finally {
+      this.isProcessing = false;
+      if (this.queue.length > 0) {
+        setImmediate(() => this.processNext());
       }
-
-      const transcript = meeting.rawTranscript || job.data.transcriptText || '';
-      if (!transcript.trim()) {
-        console.log(`ℹ️ [Worker] Meeting ${meetingId} has empty transcript`);
-        await prisma.meeting.update({
-          where: { id: meetingId },
-          data: { status: 'ready_for_review' },
-        });
-        await job.updateProgress(100);
-        return { success: true, count: 0 };
-      }
-
-      await job.updateProgress(30);
-
-      // 2. Call LLM extraction adapter
-      console.log(`🤖 [Worker] Calling LLM extraction for meeting ${meetingId}...`);
-      const extractedItems = await extractActionItemsFromTranscript(transcript);
-      console.log(`✨ [Worker] Extracted ${extractedItems.length} action items`);
-
-      await job.updateProgress(70);
-
-      // 3. Save extracted action items to Supabase in a transaction
-      await prisma.$transaction(async (tx) => {
-        // Clear any old items if re-extracting
-        await tx.actionItem.deleteMany({
-          where: { meetingId },
-        });
-
-        // Insert new items
-        for (const item of extractedItems) {
-          let parsedDueDate: Date | null = null;
-          if (item.due_date) {
-            const d = new Date(item.due_date);
-            if (!isNaN(d.getTime())) {
-              parsedDueDate = d;
-            }
-          }
-
-          await tx.actionItem.create({
-            data: {
-              meetingId,
-              description: item.description,
-              assigneeRaw: item.assignee || null,
-              dueDate: parsedDueDate,
-              sourceSnippet: item.source_snippet,
-              status: 'pending',
-            },
-          });
-        }
-
-        // Set Meeting status to ready_for_review
-        await tx.meeting.update({
-          where: { id: meetingId },
-          data: { status: 'ready_for_review' },
-        });
-      });
-
-      await job.updateProgress(100);
-      console.log(`✅ [Worker] Meeting ${meetingId} status updated to 'ready_for_review'`);
-
-      return {
-        success: true,
-        extractedCount: extractedItems.length,
-      };
-    } catch (error: any) {
-      console.error(`💥 [Worker] Processing failed for meeting ${meetingId}:`, error.message);
-
-      // Mark meeting as failed so the frontend does not hang
-      await prisma.meeting.update({
-        where: { id: meetingId },
-        data: { status: 'failed' },
-      }).catch((dbErr) => console.error('Failed to update meeting status to failed:', dbErr.message));
-
-      throw error;
     }
-  },
-  {
-    connection: redisConnection,
-    concurrency: 2,
   }
-);
 
-processingWorker.on('completed', (job: Job) => {
-  console.log(`🎉 [Worker] Job ${job.id} finished successfully!`);
-});
+  private async runJob(job: ProcessingJob) {
+    const meeting = db.getMeeting(job.meetingId);
+    if (!meeting) {
+      console.error(`[Queue] Meeting ${job.meetingId} not found in database.`);
+      return;
+    }
 
-processingWorker.on('failed', (job: Job | undefined, err: Error) => {
-  console.error(`💥 [Worker] Job ${job?.id} failed with error:`, err.message);
-});
+    console.log(`[Queue] Starting pipeline for meeting "${meeting.title}" (${meeting.sourceType})...`);
 
-/**
- * Helper to enqueue a processing job for a meeting
- */
-export async function enqueueProcessingJob(data: ProcessingJobData) {
-  return processingQueue.add('process-meeting', data, {
-    attempts: 3,
-    backoff: {
-      type: 'exponential',
-      delay: 2000,
-    },
-    removeOnComplete: 100,
-    removeOnFail: 500,
-  });
+    let rawTranscript = meeting.rawTranscript || '';
+    let turns = db.getTurnsByMeetingId(meeting.id);
+
+    // Phase 3: Audio handling
+    if (meeting.sourceType === 'audio') {
+      console.log(`[Queue] Phase 3: Processing audio file for meeting ${meeting.id}...`);
+      db.updateMeeting(meeting.id, { status: 'transcribing' });
+
+      // Simulate realistic short delay for STT processing step so UI displays progress
+      await new Promise((resolve) => setTimeout(resolve, 800));
+
+      const audioFileName = meeting.audioFileUrl ? meeting.audioFileUrl.split('/').pop() || '' : '';
+      const audioPath = getAudioFilePath(audioFileName);
+
+      // Asynchronously backup audio to S3 if configured
+      if (audioFileName) {
+        uploadToS3(audioFileName)
+          .then((s3Url) => {
+            if (s3Url) {
+              console.log(`[Queue] Audio successfully backed up to S3: ${s3Url}`);
+              db.updateMeeting(meeting.id, { audioFileUrl: s3Url });
+            }
+          })
+          .catch((err) => console.warn('[Queue] S3 upload skipped/failed:', err.message));
+      }
+
+      const sttResult = await transcribeAudio(audioPath, meeting.id, {
+        meetingTitle: meeting.title,
+      });
+
+      rawTranscript = sttResult.rawTranscript;
+      turns = sttResult.turns;
+
+      db.updateMeeting(meeting.id, {
+        rawTranscript,
+      });
+      db.saveTurns(meeting.id, turns);
+    } else {
+      // If text/file and turns don't exist yet, generate turns
+      if (turns.length === 0 && rawTranscript) {
+        turns = this.parseTextToTurns(rawTranscript, meeting.id);
+        db.saveTurns(meeting.id, turns);
+      }
+    }
+
+    // Phase 2: LLM Extraction
+    console.log(`[Queue] Phase 2: Running LLM extraction on transcript...`);
+    db.updateMeeting(meeting.id, { status: 'extracting' });
+
+    // Simulate realistic short delay for LLM extraction
+    await new Promise((resolve) => setTimeout(resolve, 800));
+
+    const extractionResult = await extractActionItems(
+      rawTranscript,
+      turns,
+      meeting.id,
+      meeting.destination || 'jira'
+    );
+
+    // Save action items and updated turns with quotes
+    db.saveActionItems(extractionResult.items);
+    db.saveTurns(meeting.id, extractionResult.updatedTurns);
+
+    // Mark ready for review
+    db.updateMeeting(meeting.id, {
+      status: 'ready_for_review',
+      actionItemsCount: extractionResult.items.length,
+    });
+
+    console.log(
+      `[Queue] Pipeline completed for meeting ${meeting.id}: generated ${extractionResult.items.length} action items. Status: ready_for_review.`
+    );
+  }
+
+  private parseTextToTurns(text: string, meetingId: string) {
+    const lines = text.split('\n').filter((l) => l.trim().length > 0);
+    const turns = [];
+    const speakerColors = [
+      'bg-secondary text-on-secondary',
+      'bg-primary text-on-primary',
+      'bg-surface-container-highest text-on-surface',
+      'bg-secondary-fixed text-on-secondary-fixed',
+    ];
+
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      const match = line.match(/^([A-Za-z\s]+):\s*(.+)$/);
+      const speakerName = match ? match[1].trim() : `Speaker ${((i % 3) + 1)}`;
+      const dialogue = match ? match[2].trim() : line.trim();
+      const initials = speakerName
+        .split(' ')
+        .map((p) => p[0])
+        .join('')
+        .slice(0, 2)
+        .toUpperCase();
+      const min = Math.floor(i * 1.5);
+      const sec = Math.floor((i * 20) % 60);
+
+      turns.push({
+        id: i + 1,
+        meetingId,
+        speaker: {
+          name: speakerName,
+          initials,
+          colorClass: speakerColors[i % speakerColors.length],
+        },
+        timestamp: `${String(min).padStart(2, '0')}:${String(sec).padStart(2, '0')}`,
+        text: dialogue,
+      });
+    }
+
+    return turns;
+  }
 }
+
+export const processingQueue = new ProcessingQueue();

@@ -1,8 +1,7 @@
 import React, { useState } from 'react';
 
 interface LoginFormProps {
-  onSubmit?: (credentials: { email: string; password: string; isRegister: boolean }) => Promise<void>;
-  errorMessage?: string | null;
+  onSubmit?: (credentials: { email: string; password: string; rememberDevice: boolean }) => Promise<void> | void;
 }
 
 export const LoginForm: React.FC<LoginFormProps> = ({ onSubmit, errorMessage: externalError }) => {
@@ -11,22 +10,17 @@ export const LoginForm: React.FC<LoginFormProps> = ({ onSubmit, errorMessage: ex
   const [password, setPassword] = useState('');
   const [rememberDevice, setRememberDevice] = useState(true);
   const [showPassword, setShowPassword] = useState(false);
-  const [status, setStatus] = useState<'idle' | 'submitting'>('idle');
-  const [localError, setLocalError] = useState<string | null>(null);
+  const [status, setStatus] = useState<'idle' | 'authenticating'>('idle');
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (status !== 'idle') return;
 
-    setLocalError(null);
-    setStatus('submitting');
-
+    setStatus('authenticating');
     try {
       if (onSubmit) {
-        await onSubmit({ email, password, isRegister });
+        await onSubmit({ email, password, rememberDevice });
       }
-    } catch (err: any) {
-      setLocalError(err.message || 'Authentication failed');
     } finally {
       setStatus('idle');
     }
@@ -35,8 +29,11 @@ export const LoginForm: React.FC<LoginFormProps> = ({ onSubmit, errorMessage: ex
   const error = localError || externalError;
 
   const getButtonText = () => {
-    if (status === 'submitting') {
-      return isRegister ? 'Creating Workspace...' : 'Authenticating...';
+    switch (status) {
+      case 'authenticating':
+        return 'Signing in...';
+      default:
+        return 'Sign In to Workspace';
     }
     return isRegister ? 'Create Workspace Account' : 'Sign In to Workspace';
   };
@@ -99,7 +96,7 @@ export const LoginForm: React.FC<LoginFormProps> = ({ onSubmit, errorMessage: ex
             required
             value={email}
             onChange={(e) => setEmail(e.target.value)}
-            placeholder="alex.vance@company.com"
+            placeholder="name@company.com"
             className="w-full h-[40px] pl-9 pr-3 rounded-lg bg-surface-container-low text-on-surface placeholder:text-secondary/60 font-body-md text-body-md transition-all outline-none focus:bg-surface-container-lowest focus:shadow-md"
           />
         </div>

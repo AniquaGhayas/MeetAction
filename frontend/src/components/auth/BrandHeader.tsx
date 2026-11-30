@@ -22,9 +22,6 @@ export const BrandHeader: React.FC = () => {
         <span className="font-headline-sm text-headline-sm text-on-surface tracking-tight font-semibold">
           Meet<span className="text-primary font-bold">Action</span>
         </span>
-        <span className="px-1.5 py-0.5 text-[10px] uppercase font-bold tracking-wider rounded bg-primary-fixed/60 text-on-primary-fixed-variant">
-          Enterprise
-        </span>
       </div>
 
       <h1 className="font-headline-md text-headline-md text-on-surface tracking-tight mb-1">

@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { api } from '../../api/client';
+import { apiClient } from '../../api/client';
 
 interface Meeting {
   id: string;
@@ -13,62 +13,6 @@ interface Meeting {
   status: 'Synced' | 'Needs Review';
 }
 
-const mockMeetings: Meeting[] = [
-  {
-    id: '1',
-    title: 'Sprint 42 Backlog Grooming',
-    source: 'Google Meet',
-    icon: 'videocam',
-    date: 'Oct 24, 2024',
-    duration: '45 min',
-    actionItemsCount: 7,
-    tickets: ['JIRA-104', 'JIRA-105'],
-    status: 'Synced',
-  },
-  {
-    id: '2',
-    title: 'Q4 Product Roadmap Sync',
-    source: 'Zoom Video',
-    icon: 'radio_button_checked',
-    date: 'Oct 24, 2024',
-    duration: '58 min',
-    actionItemsCount: 4,
-    status: 'Needs Review',
-  },
-  {
-    id: '3',
-    title: 'Client Onboarding - FinTech Core',
-    source: 'Microsoft Teams',
-    icon: 'groups',
-    date: 'Oct 24, 2024',
-    duration: '30 min',
-    actionItemsCount: 3,
-    status: 'Needs Review',
-  },
-  {
-    id: '4',
-    title: 'Architecture: Vector DB Migration',
-    source: 'Zoom Video',
-    icon: 'terminal',
-    date: 'Oct 23, 2024',
-    duration: '62 min',
-    actionItemsCount: 9,
-    tickets: ['JIRA-98', 'Trello #42'],
-    status: 'Synced',
-  },
-  {
-    id: '5',
-    title: 'Weekly B2B Sales & GTM Pipeline',
-    source: 'Google Meet',
-    icon: 'query_stats',
-    date: 'Oct 23, 2024',
-    duration: '40 min',
-    actionItemsCount: 5,
-    tickets: ['Trello #39'],
-    status: 'Synced',
-  },
-];
-
 interface MeetingsTableProps {
   onReviewMeeting?: (meetingId: string) => void;
   onViewSummary?: (meetingId: string) => void;
@@ -78,46 +22,66 @@ export const MeetingsTable: React.FC<MeetingsTableProps> = ({
   onReviewMeeting,
   onViewSummary,
 }) => {
-  const [meetings, setMeetings] = useState<Meeting[]>(mockMeetings);
+  const [meetingsList, setMeetingsList] = useState<Meeting[]>([]);
   const [filterStatus, setFilterStatus] = useState<'All' | 'Synced' | 'Needs Review'>('All');
   const [tableSearch, setTableSearch] = useState('');
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    let isMounted = true;
-    api.getMeetings()
-      .then((res) => {
-        if (!isMounted) return;
-        if (res.meetings && res.meetings.length > 0) {
-          const mapped: Meeting[] = res.meetings.map((m) => {
-            const dateStr = new Date(m.createdAt).toLocaleDateString('en-US', {
-              month: 'short',
-              day: 'numeric',
-              year: 'numeric',
-            });
-            return {
-              id: m.id,
-              title: m.title,
-              source: m.sourceType === 'audio' ? 'Audio Session' : 'Transcript Text',
-              icon: m.sourceType === 'audio' ? 'mic' : 'description',
-              date: dateStr,
-              duration: '—',
-              actionItemsCount: m._count?.actionItems || 0,
-              status: m.status === 'completed' ? 'Synced' : 'Needs Review',
-            };
-          });
-          setMeetings(mapped);
+    let mounted = true;
+    apiClient
+      .getMeetings()
+      .then((list) => {
+        if (!mounted) return;
+        setLoading(false);
+        if (!list || list.length === 0) {
+          setMeetingsList([]);
+          return;
         }
-      })
-      .catch((err) => {
-        console.warn('Could not fetch meetings list from backend, using fallback data:', err);
-      });
+        const mapped: Meeting[] = list.map((m) => {
+          let icon = 'videocam';
+          let source = 'Audio Ingestion';
+          if (m.sourceType === 'audio') {
+            icon = 'mic';
+            source = 'Audio Clip / Recording';
+          } else if (m.sourceType === 'file') {
+            icon = 'description';
+            source = 'Uploaded Doc';
+          } else {
+            icon = 'notes';
+            source = 'Pasted Notes';
+          }
 
+          const dateStr = new Date(m.createdAt).toLocaleDateString('en-US', {
+            month: 'short',
+            day: 'numeric',
+            year: 'numeric',
+          });
+
+          return {
+            id: m.id,
+            title: m.title,
+            source,
+            icon,
+            date: dateStr,
+            duration: m.duration || 'Meeting',
+            actionItemsCount: m.actionItemsCount || 0,
+            tickets: m.tickets || [],
+            status: m.status === 'synced' ? 'Synced' : 'Needs Review',
+          };
+        });
+        setMeetingsList(mapped);
+      })
+      .catch((e) => {
+        console.warn('Could not fetch backend meetings:', e);
+        if (mounted) setLoading(false);
+      });
     return () => {
-      isMounted = false;
+      mounted = false;
     };
   }, []);
 
-  const filteredMeetings = meetings.filter((meeting) => {
+  const filteredMeetings = meetingsList.filter((meeting) => {
     const matchesFilter = filterStatus === 'All' || meeting.status === filterStatus;
     const matchesSearch =
       meeting.title.toLowerCase().includes(tableSearch.toLowerCase()) ||
@@ -188,9 +152,11 @@ export const MeetingsTable: React.FC<MeetingsTableProps> = ({
             }`}
           >
             <span>Needs Review</span>
-            <span className="px-1.5 py-0.2 rounded-full bg-primary-fixed text-primary font-label-sm text-label-sm font-semibold">
-              2
-            </span>
+            {meetingsList.filter((m) => m.status === 'Needs Review').length > 0 && (
+              <span className="px-1.5 py-0.2 rounded bg-surface-container text-primary font-label-sm text-label-sm font-semibold">
+                {meetingsList.filter((m) => m.status === 'Needs Review').length}
+              </span>
+            )}
           </button>
         </div>
       </div>
@@ -203,8 +169,8 @@ export const MeetingsTable: React.FC<MeetingsTableProps> = ({
             <span className="font-headline-sm text-headline-sm text-on-surface font-semibold">
               Recorded Meetings
             </span>
-            <span className="px-2 py-0.5 rounded-full bg-surface-container-highest text-secondary font-label-sm text-label-sm font-semibold">
-              {filteredMeetings.length} of 148
+            <span className="px-2 py-0.5 rounded bg-surface-container text-secondary font-label-sm text-label-sm font-semibold">
+              {filteredMeetings.length}
             </span>
           </div>
           <div className="flex items-center gap-2">
@@ -239,17 +205,27 @@ export const MeetingsTable: React.FC<MeetingsTableProps> = ({
               </tr>
             </thead>
             <tbody className="font-body-md text-body-md divide-y divide-surface-variant/20">
-              {filteredMeetings.map((meeting) => {
-                const isNeedsReview = meeting.status === 'Needs Review';
-                return (
-                  <tr
-                    key={meeting.id}
-                    className={`transition-colors group ${
-                      isNeedsReview
-                        ? 'bg-primary-fixed/5 hover:bg-primary-fixed/10'
-                        : 'hover:bg-surface-container-low/40'
-                    }`}
-                  >
+              {filteredMeetings.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="py-12 text-center text-on-surface-variant font-body-md">
+                    <span className="material-symbols-outlined text-[36px] text-secondary/60 mb-2 block mx-auto">
+                      event_note
+                    </span>
+                    {loading ? 'Loading meetings...' : 'No meetings found. Capture or upload a meeting to get started.'}
+                  </td>
+                </tr>
+              ) : (
+                filteredMeetings.map((meeting) => {
+                  const isNeedsReview = meeting.status === 'Needs Review';
+                  return (
+                    <tr
+                      key={meeting.id}
+                      className={`transition-colors group ${
+                        isNeedsReview
+                          ? 'bg-primary-fixed/5 hover:bg-primary-fixed/10'
+                          : 'hover:bg-surface-container-low/40'
+                      }`}
+                    >
                     {/* Title & Platform */}
                     <td className="py-space-md px-space-lg">
                       <div className="flex items-center gap-space-sm min-w-0">
@@ -295,7 +271,7 @@ export const MeetingsTable: React.FC<MeetingsTableProps> = ({
                     {/* Action Items Count */}
                     <td className="py-space-md px-space-md text-center">
                       <span
-                        className={`inline-flex items-center justify-center w-7 h-7 rounded-full font-label-sm text-label-sm ${
+                        className={`inline-flex items-center justify-center w-7 h-7 rounded font-label-sm text-label-sm ${
                           isNeedsReview
                             ? 'bg-primary-fixed text-primary font-bold'
                             : 'bg-surface-container-high text-on-surface font-semibold'
@@ -328,13 +304,13 @@ export const MeetingsTable: React.FC<MeetingsTableProps> = ({
                     {/* Status Badge */}
                     <td className="py-space-md px-space-md">
                       {isNeedsReview ? (
-                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-primary-fixed text-primary font-label-sm text-label-sm font-semibold">
-                          <span className="w-1.5 h-1.5 rounded-full bg-primary animate-pulse" />{' '}
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-primary-fixed text-primary font-label-sm text-label-sm font-semibold">
+                          <span className="w-1.5 h-1.5 rounded-full bg-primary" />{' '}
                           Needs Review
                         </span>
                       ) : (
-                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface-container-low text-secondary font-label-sm text-label-sm font-semibold">
-                          <span className="w-1.5 h-1.5 rounded-full bg-primary-container" /> Synced
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-surface-container text-secondary font-label-sm text-label-sm font-semibold">
+                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" /> Synced
                         </span>
                       )}
                     </td>
@@ -367,7 +343,8 @@ export const MeetingsTable: React.FC<MeetingsTableProps> = ({
                     </td>
                   </tr>
                 );
-              })}
+              })
+            )}
             </tbody>
           </table>
         </div>
@@ -375,9 +352,9 @@ export const MeetingsTable: React.FC<MeetingsTableProps> = ({
         {/* Pagination Footer */}
         <div className="px-space-lg py-space-md bg-surface-container-low/40 flex flex-col sm:flex-row items-center justify-between gap-space-sm border-t border-surface-variant/30">
           <div className="font-body-sm text-body-sm text-secondary">
-            Showing <span className="font-semibold text-on-surface">1</span> to{' '}
+            Showing <span className="font-semibold text-on-surface">{filteredMeetings.length > 0 ? 1 : 0}</span> to{' '}
             <span className="font-semibold text-on-surface">{filteredMeetings.length}</span> of{' '}
-            <span className="font-semibold text-on-surface">148</span> meetings
+            <span className="font-semibold text-on-surface">{meetingsList.length}</span> meetings
           </div>
           <div className="flex items-center gap-1">
             <button
@@ -395,26 +372,8 @@ export const MeetingsTable: React.FC<MeetingsTableProps> = ({
             </button>
             <button
               type="button"
-              className="w-8 h-8 rounded-lg text-secondary hover:bg-surface-container font-label-md text-label-md transition-colors"
-            >
-              2
-            </button>
-            <button
-              type="button"
-              className="w-8 h-8 rounded-lg text-secondary hover:bg-surface-container font-label-md text-label-md transition-colors"
-            >
-              3
-            </button>
-            <span className="w-6 text-center text-secondary font-label-md text-label-md">...</span>
-            <button
-              type="button"
-              className="w-8 h-8 rounded-lg text-secondary hover:bg-surface-container font-label-md text-label-md transition-colors"
-            >
-              30
-            </button>
-            <button
-              type="button"
-              className="w-8 h-8 rounded-lg flex items-center justify-center text-secondary hover:bg-surface-container-highest transition-colors"
+              disabled
+              className="w-8 h-8 rounded-lg flex items-center justify-center text-secondary hover:bg-surface-container-highest transition-colors disabled:opacity-40"
             >
               <span className="material-symbols-outlined text-[18px]">chevron_right</span>
             </button>

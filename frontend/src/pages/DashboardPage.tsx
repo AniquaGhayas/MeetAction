@@ -13,14 +13,6 @@ interface DashboardPageProps {
   onNewMeeting?: () => void;
 }
 
-const meetingMetadata: Record<string, { title: string; date: string }> = {
-  '1': { title: 'Sprint 42 Backlog Grooming', date: 'Oct 24, 2024 · 10:00 AM' },
-  '2': { title: 'Q4 Product Roadmap Sync', date: 'Oct 24, 2024 · 02:00 PM' },
-  '3': { title: 'Client Onboarding - FinTech Core', date: 'Oct 24, 2024 · 03:30 PM' },
-  '4': { title: 'Architecture: Vector DB Migration', date: 'Oct 23, 2024 · 11:00 AM' },
-  '5': { title: 'Weekly B2B Sales & GTM Pipeline', date: 'Oct 23, 2024 · 04:00 PM' },
-};
-
 export const DashboardPage: React.FC<DashboardPageProps> = ({
   onSignOut,
   onNewMeeting,
@@ -58,12 +50,15 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   };
 
   const handleReviewMeeting = (meetingId: string) => {
-    const meta = meetingMetadata[meetingId];
-    setSelectedMeeting(
-      meta
-        ? { id: meetingId, ...meta }
-        : { id: meetingId, title: `Meeting #${meetingId}`, date: 'Oct 24, 2024 · 10:00 AM' },
-    );
+    setSelectedMeeting({
+      id: meetingId,
+      title: `Meeting #${meetingId}`,
+      date: new Date().toLocaleDateString('en-US', {
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric',
+      }),
+    });
     handleTabChange('transcript-review');
   };
 
@@ -101,7 +96,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               onExtractionComplete={(data) => {
                 console.log('Action extraction completed:', data);
                 setSelectedMeeting({
-                  id: data.meetingId,
+                  id: data.meetingId || 'extracted-session',
                   title: data.title,
                   date: `${new Date().toLocaleDateString('en-US', {
                     month: 'short',
@@ -132,16 +127,16 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                 {/* Top Bar: Header & Actions */}
                 <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-space-md">
                   <div className="flex flex-col gap-1">
-                    <div className="flex items-center gap-space-xs text-on-surface-variant font-label-sm text-label-sm uppercase tracking-wider">
-                      <span>Workspace Console</span>
+                    <div className="flex items-center gap-space-xs text-secondary font-label-sm text-label-sm uppercase tracking-wider">
+                      <span>Dashboard</span>
                       <span>/</span>
-                      <span className="text-primary font-semibold">Archives &amp; Intelligence</span>
+                      <span className="font-semibold text-on-surface">Meetings</span>
                     </div>
                     <h1 className="font-headline-lg text-headline-lg text-on-surface tracking-tight font-bold">
-                      Meeting Archives &amp; Activity
+                      Meetings
                     </h1>
                     <p className="font-body-md text-body-md text-secondary">
-                      Automated transcript parsing, action items, and task sync history.
+                      Transcript extraction, action items, and task sync history.
                     </p>
                   </div>
 
