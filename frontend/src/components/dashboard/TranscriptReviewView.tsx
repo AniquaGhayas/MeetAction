@@ -41,85 +41,7 @@ interface TranscriptReviewViewProps {
   onPushItems?: (items: ActionItem[]) => void;
 }
 
-// ----- Default Sample Data -----
-const sampleTranscriptTurns: TranscriptTurn[] = [
-  {
-    id: 1,
-    speaker: { initials: 'AM', name: 'Alex Mercer', colorClass: 'bg-secondary text-on-secondary' },
-    timestamp: '04:12',
-    text: "Looking at our p99 latency spikes during yesterday's stress test, our session store started thrashing memory limits.",
-    actionItem: {
-      number: 1,
-      confidence: 98,
-      quote: '“We definitely need to fix the Redis cache eviction policy before Thursday’s load test.”',
-    },
-  },
-  {
-    id: 2,
-    speaker: { initials: 'ER', name: 'Elena Rostova', colorClass: 'bg-surface-container-highest text-on-surface' },
-    timestamp: '05:45',
-    text: 'That should resolve the timeout issues in the user profile gateway.',
-    actionItem: {
-      number: 2,
-      confidence: 94,
-      quote: '“Also Sarah, make sure to update the API docs by Friday 5 PM so the mobile team isn’t blocked.”',
-    },
-  },
-  {
-    id: 3,
-    speaker: { initials: 'MV', name: 'Marcus Vance', colorClass: 'bg-secondary-fixed text-on-secondary-fixed' },
-    timestamp: '08:20',
-    text: 'I will spin up the staging Kafka cluster tomorrow morning.',
-    actionItem: {
-      number: 3,
-      confidence: 99,
-      quote: '“I will spin up the staging Kafka cluster tomorrow morning.”',
-    },
-  },
-];
-
-
-
-const initialActionItems: ActionItem[] = [
-  {
-    id: 1,
-    timestamp: '04:12',
-    title: 'Fix Redis cache eviction policy before load testing',
-    context:
-      "Session store experiencing memory spikes during yesterday's stress testing. Must resolve eviction settings ahead of Thursday.",
-    assignee: { initials: 'AM', name: 'Alex Mercer', colorClass: 'bg-secondary text-on-secondary' },
-    dueDate: 'Oct 24, 2024',
-    destination: { icon: 'bug_report', label: 'Jira: Backend / Bug', colorClass: 'bg-secondary-container text-on-secondary-fixed' },
-    confidence: 98,
-    included: true,
-    excluded: false,
-  },
-  {
-    id: 2,
-    timestamp: '05:45',
-    title: 'Update REST API documentation for mobile client payload',
-    context: "Ensure mobile team isn't blocked on the new auth payload schemas by updating Swagger spec.",
-    assignee: { initials: 'SC', name: 'Sarah Chen', colorClass: 'bg-primary-container text-on-primary' },
-    dueDate: 'Oct 25, 2024 · 5 PM',
-    destination: { icon: 'dashboard', label: 'Trello: Mobile / To Do', colorClass: 'bg-surface-container-high text-on-surface' },
-    confidence: 94,
-    included: true,
-    excluded: false,
-  },
-  {
-    id: 3,
-    timestamp: '08:20',
-    title: 'Spin up staging Kafka cluster and notify backend channel',
-    context: 'Deploy multi-broker event stream environment for async notification pipeline.',
-    assignee: { initials: 'MV', name: 'Marcus Vance', colorClass: 'bg-secondary-fixed text-on-secondary-fixed' },
-    dueDate: 'Tomorrow 10 AM',
-    destination: { icon: 'task', label: 'Jira / Task', colorClass: 'bg-secondary-container text-on-secondary-fixed' },
-    confidence: 99,
-    included: true,
-    excluded: false,
-  },
-];
-
+// Waveform visual bars
 const waveformBars = [
   { h: 'h-2', opacity: 'bg-secondary/30' },
   { h: 'h-3', opacity: 'bg-secondary/30' },
@@ -154,8 +76,8 @@ export const TranscriptReviewView: React.FC<TranscriptReviewViewProps> = ({
   onBackToDashboard,
   onPushItems,
 }) => {
-  const [actionItems, setActionItems] = useState<ActionItem[]>(initialActionItems);
-  const [turns, setTurns] = useState<TranscriptTurn[]>(sampleTranscriptTurns);
+  const [actionItems, setActionItems] = useState<ActionItem[]>([]);
+  const [turns, setTurns] = useState<TranscriptTurn[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [pushStatus, setPushStatus] = useState<'idle' | 'pushing' | 'done'>('idle');
   const [pushResults, setPushResults] = useState<any[]>([]);
@@ -356,7 +278,7 @@ export const TranscriptReviewView: React.FC<TranscriptReviewViewProps> = ({
       const activeMeetingId = meetingId || '1';
       const res = await apiClient.createManualItem(activeMeetingId, {
         description: manualTitle.trim(),
-        assigneeName: manualAssignee.trim() || 'Alex Mercer',
+        assigneeName: manualAssignee.trim() || 'Unassigned',
         dueDate: manualDueDate.trim() || 'Next Sprint',
       });
 
@@ -384,7 +306,7 @@ export const TranscriptReviewView: React.FC<TranscriptReviewViewProps> = ({
   };
 
   const handleReset = () => {
-    setActionItems(initialActionItems);
+    setActionItems([]);
     setPushStatus('idle');
     setPushResults([]);
   };
@@ -435,33 +357,27 @@ export const TranscriptReviewView: React.FC<TranscriptReviewViewProps> = ({
                   <span>Back</span>
                 </button>
               )}
-              <span className="px-space-sm py-0.5 rounded-full bg-secondary-container font-label-sm text-label-sm text-on-secondary-fixed uppercase tracking-wider font-semibold">
+              <span className="px-space-sm py-0.5 rounded bg-surface-container font-label-sm text-label-sm text-on-surface uppercase tracking-wider font-semibold">
                 {audioUrl ? 'Audio Recording' : 'Transcript Ingestion'}
-              </span>
-              <span className="inline-flex items-center gap-1 font-label-sm text-label-sm text-on-surface-variant">
-                <span className="material-symbols-outlined text-[15px] text-primary">verified</span>
-                Verified by MeetAction AI Engine
               </span>
             </div>
             <h1 className="font-headline-lg text-headline-lg text-on-surface tracking-tight font-bold truncate">
-              {meetingTitle || 'Sprint 42 Planning & Architecture Alignment'}
+              {meetingTitle || 'Meeting Transcript Review'}
             </h1>
             <div className="flex items-center gap-space-md flex-wrap font-body-sm text-body-sm text-on-surface-variant mt-1">
               <span className="inline-flex items-center gap-1">
                 <span className="material-symbols-outlined text-[16px]">calendar_today</span>
-                {meetingDate || 'Oct 24, 2024 · 10:00 AM'}
+                {meetingDate || new Date().toLocaleDateString()}
               </span>
-              <span className="inline-flex items-center gap-1">
-                <span className="material-symbols-outlined text-[16px]">schedule</span>
-                {duration > 0 ? formatAudioTime(duration) : '42m 18s'}
-              </span>
-              <span className="inline-flex items-center gap-1 px-space-sm py-0.5 rounded-md bg-primary-fixed text-primary font-label-sm text-label-sm font-semibold">
+              {duration > 0 && (
+                <span className="inline-flex items-center gap-1">
+                  <span className="material-symbols-outlined text-[16px]">schedule</span>
+                  {formatAudioTime(duration)}
+                </span>
+              )}
+              <span className="inline-flex items-center gap-1 px-space-sm py-0.5 rounded bg-surface-container text-on-surface font-label-sm text-label-sm font-semibold">
                 <span className="material-symbols-outlined text-[15px]">task_alt</span>
                 {totalCount} Action Items Found
-              </span>
-              <span className="inline-flex items-center gap-1 text-secondary">
-                <span className="material-symbols-outlined text-[16px]">group</span>
-                4 Key Contributors
               </span>
             </div>
           </div>
@@ -535,9 +451,6 @@ export const TranscriptReviewView: React.FC<TranscriptReviewViewProps> = ({
                     </p>
                   </div>
                 </div>
-                <span className="px-space-sm py-1 rounded-md bg-surface-container-high font-label-sm text-label-sm text-on-surface font-semibold">
-                  99.4% Accuracy
-                </span>
               </div>
 
               {/* Transcript Search */}
@@ -621,10 +534,10 @@ export const TranscriptReviewView: React.FC<TranscriptReviewViewProps> = ({
 
                     {/* Detected Action Highlight Badge */}
                     {turn.actionItem && (
-                      <div className="ml-8 p-3 rounded-lg bg-primary-fixed/20 border-l-4 border-primary flex flex-col gap-1">
+                      <div className="ml-8 p-3 rounded-lg bg-surface-container-low border-l-4 border-primary flex flex-col gap-1">
                         <div className="flex items-center justify-between">
                           <span className="inline-flex items-center gap-1 text-primary font-label-sm text-label-sm font-semibold">
-                            <span className="material-symbols-outlined text-[16px]">auto_awesome</span>
+                            <span className="material-symbols-outlined text-[16px]">task_alt</span>
                             Action Item #{turn.actionItem.number}
                           </span>
                           <span className="font-label-sm text-label-sm text-secondary bg-surface-container px-2 py-0.5 rounded font-mono">
@@ -650,7 +563,7 @@ export const TranscriptReviewView: React.FC<TranscriptReviewViewProps> = ({
                   <h2 className="font-headline-sm text-headline-sm text-on-surface font-bold">
                     Action Items Review
                   </h2>
-                  <span className="px-2 py-0.5 rounded-full bg-primary-fixed text-primary font-label-sm text-label-sm font-bold">
+                  <span className="px-2 py-0.5 rounded bg-surface-container text-on-surface font-label-sm text-label-sm font-bold">
                     {totalCount} Detected
                   </span>
                 </div>
@@ -837,7 +750,7 @@ export const TranscriptReviewView: React.FC<TranscriptReviewViewProps> = ({
                   type="text"
                   value={manualAssignee}
                   onChange={(e) => setManualAssignee(e.target.value)}
-                  placeholder="e.g. Sarah Chen"
+                  placeholder="e.g. Alex"
                   className="px-3 py-2 bg-surface-container-low rounded-lg border outline-none text-body-sm text-on-surface"
                 />
               </div>
@@ -871,12 +784,12 @@ export const TranscriptReviewView: React.FC<TranscriptReviewViewProps> = ({
         </div>
       )}
 
-      {/* Sticky Bottom Floating Approval Bar */}
+      {/* Sticky Bottom Action Bar */}
       <div className="fixed bottom-4 left-64 right-0 z-40 px-margin flex justify-center pointer-events-none">
-        <div className="pointer-events-auto bg-surface-container-lowest/95 backdrop-blur-xl px-space-xl py-space-md rounded-2xl shadow-xl flex items-center gap-space-xl max-w-2xl w-full justify-between border border-surface-variant/40">
+        <div className="pointer-events-auto bg-surface-container-lowest px-space-lg py-space-md rounded-lg shadow-md flex items-center gap-space-lg max-w-2xl w-full justify-between border border-outline-variant/40">
           <div className="flex items-center gap-space-md min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-primary-fixed flex items-center justify-center text-primary shrink-0">
-              <span className="material-symbols-outlined text-[22px]">checklist</span>
+            <div className="w-9 h-9 rounded-md bg-surface-container-high flex items-center justify-center text-primary shrink-0">
+              <span className="material-symbols-outlined text-[20px]">checklist</span>
             </div>
             <div className="flex flex-col min-w-0">
               <span className="font-label-md text-label-md font-semibold text-on-surface">
@@ -891,14 +804,14 @@ export const TranscriptReviewView: React.FC<TranscriptReviewViewProps> = ({
           </div>
           <div className="flex items-center gap-space-sm shrink-0">
             <button
-              className="px-space-md py-2 rounded-lg hover:bg-surface-container-low font-label-md text-label-md text-on-surface-variant hover:text-on-surface transition-colors cursor-pointer"
+              className="px-space-md py-2 rounded-md hover:bg-surface-container-low font-label-md text-label-md text-on-surface-variant hover:text-on-surface transition-colors cursor-pointer"
               type="button"
               onClick={handleReset}
             >
               Reset
             </button>
             <button
-              className={`px-space-xl py-2.5 rounded-xl bg-primary hover:bg-primary-container text-on-primary font-headline-sm text-headline-sm font-semibold transition-all inline-flex items-center gap-2 shadow-sm cursor-pointer ${
+              className={`px-space-lg py-2 rounded-md bg-primary hover:bg-primary-container text-on-primary font-label-md text-label-md font-semibold transition-all inline-flex items-center gap-2 shadow-sm cursor-pointer ${
                 approvedCount === 0 ? 'opacity-50 pointer-events-none' : ''
               }`}
               type="button"
@@ -908,13 +821,13 @@ export const TranscriptReviewView: React.FC<TranscriptReviewViewProps> = ({
                 <span>Exporting {approvedCount} Tasks...</span>
               ) : pushStatus === 'done' ? (
                 <>
-                  <span>Successfully Pushed!</span>
-                  <span className="material-symbols-outlined text-[20px]">done_all</span>
+                  <span>Successfully Pushed</span>
+                  <span className="material-symbols-outlined text-[18px]">done_all</span>
                 </>
               ) : (
                 <>
                   <span>Push to Jira &amp; Trello</span>
-                  <span className="material-symbols-outlined text-[20px]">arrow_forward</span>
+                  <span className="material-symbols-outlined text-[18px]">arrow_forward</span>
                 </>
               )}
             </button>

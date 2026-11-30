@@ -1,5 +1,4 @@
 import React, { useState, useEffect } from 'react';
-import { ThemeToggle } from '../common/ThemeToggle';
 import { apiClient } from '../../api/client';
 
 interface IntegrationsSettingsViewProps {
@@ -10,40 +9,29 @@ export const IntegrationsSettingsView: React.FC<IntegrationsSettingsViewProps> =
   onBackToDashboard,
 }) => {
   // Jira State
-  const [jiraConnected, setJiraConnected] = useState(true);
-  const [jiraProject, setJiraProject] = useState('Core Engineering (CORE)');
+  const [jiraConnected, setJiraConnected] = useState(false);
+  const [jiraInstance, setJiraInstance] = useState<string>('');
+  const [jiraProject, setJiraProject] = useState('');
   const [jiraIssueType, setJiraIssueType] = useState('Task');
   const [jiraTesting, setJiraTesting] = useState(false);
   const [jiraTestMessage, setJiraTestMessage] = useState<string | null>(null);
-  const [jiraProjects, setJiraProjects] = useState<Array<{ id: string; key: string; name: string }>>([
-    { id: '10001', key: 'CORE', name: 'Core Engineering (CORE)' },
-    { id: '10002', key: 'PX', name: 'Product Experience (PX)' },
-    { id: '10003', key: 'INFRA', name: 'Platform Infrastructure (INFRA)' },
-    { id: '10004', key: 'SEC', name: 'Security & Governance (SEC)' },
-  ]);
+  const [jiraProjects, setJiraProjects] = useState<Array<{ id: string; key: string; name: string }>>([]);
   const [jiraIssueTypes, setJiraIssueTypes] = useState<Array<{ id: string; name: string }>>([
     { id: '10', name: 'Task' },
     { id: '11', name: 'Action Item' },
     { id: '12', name: 'Story' },
-    { id: '13', name: 'Bug Spike' },
+    { id: '13', name: 'Bug' },
   ]);
 
   // Trello State
-  const [trelloConnected, setTrelloConnected] = useState(true);
-  const [trelloBoard, setTrelloBoard] = useState('Q4 Sprint Board');
-  const [trelloList, setTrelloList] = useState('Backlog / Incoming Tasks');
+  const [trelloConnected, setTrelloConnected] = useState(false);
+  const [trelloUser, setTrelloUser] = useState<string>('');
+  const [trelloBoard, setTrelloBoard] = useState('');
+  const [trelloList, setTrelloList] = useState('');
   const [trelloReauthing, setTrelloReauthing] = useState(false);
   const [trelloMessage, setTrelloMessage] = useState<string | null>(null);
-  const [trelloBoards, setTrelloBoards] = useState<Array<{ id: string; name: string }>>([
-    { id: 'board-q4', name: 'Q4 Sprint Board' },
-    { id: 'board-roadmap', name: 'Cross-Team Product Roadmap' },
-    { id: 'board-exec', name: 'Executive Engineering Review' },
-  ]);
-  const [trelloLists, setTrelloLists] = useState<Array<{ id: string; name: string }>>([
-    { id: 'list-backlog', name: 'Backlog / Incoming Tasks' },
-    { id: 'list-triage', name: 'Triage Next' },
-    { id: 'list-current', name: "This Week's Sprints" },
-  ]);
+  const [trelloBoards, setTrelloBoards] = useState<Array<{ id: string; name: string }>>([]);
+  const [trelloLists, setTrelloLists] = useState<Array<{ id: string; name: string }>>([]);
 
   // Slack State
   const [slackEnabled, setSlackEnabled] = useState(true);
@@ -67,7 +55,10 @@ export const IntegrationsSettingsView: React.FC<IntegrationsSettingsViewProps> =
       .then((res) => {
         if (!mounted || !res.integrations) return;
         const j = res.integrations.find((i: any) => i.provider === 'jira');
-        if (j) setJiraConnected(j.connected);
+        if (j) {
+          setJiraConnected(j.connected);
+          if (j.instanceUrl) setJiraInstance(j.instanceUrl.replace(/^https?:\/\//, ''));
+        }
         const t = res.integrations.find((i: any) => i.provider === 'trello');
         if (t) setTrelloConnected(t.connected);
       })
@@ -76,7 +67,10 @@ export const IntegrationsSettingsView: React.FC<IntegrationsSettingsViewProps> =
     apiClient
       .getJiraProjects()
       .then((projs) => {
-        if (mounted && projs.length > 0) setJiraProjects(projs);
+        if (mounted && projs.length > 0) {
+          setJiraProjects(projs);
+          setJiraProject(projs[0].name);
+        }
       })
       .catch(() => {});
 
@@ -90,7 +84,35 @@ export const IntegrationsSettingsView: React.FC<IntegrationsSettingsViewProps> =
     apiClient
       .getTrelloBoards()
       .then((boards) => {
-        if (mounted && boards.length > 0) setTrelloBoards(boards);
+        if (mounted && boards.length > 0) {
+          setTrelloBoards(boards);
+          setTrelloBoard(boards[0].name);
+          apiClient.getTrelloLists(boards[0].id).then((lists) => {
+            if (mounted && lists.length > 0) {
+              setTrelloLists(lists);
+              setTrelloList(lists[0].name);
+            }
+          }).catch(() => {});
+        }
+      })
+      .catch(() => {});
+
+    apiClient
+      .testTrelloConnection()
+      .then((res: any) => {
+        if (mounted && res && res.user && res.user !== 'Not Connected') {
+          setTrelloUser(res.user);
+          setTrelloConnected(true);
+        }
+      })
+      .catch(() => {});
+
+    apiClient
+      .testJiraConnection()
+      .then((res: any) => {
+        if (mounted && res && res.instance) {
+          setJiraInstance(res.instance.replace(/^https?:\/\//, ''));
+        }
       })
       .catch(() => {});
 
@@ -211,26 +233,13 @@ export const IntegrationsSettingsView: React.FC<IntegrationsSettingsViewProps> =
                 </button>
               )}
               <span>Workspace Preferences</span>
-              <span className="inline-block w-1 h-1 rounded-full bg-outline-variant" />
-              <span className="text-primary font-semibold">PRD Compliant Configuration</span>
             </div>
             <h1 className="font-headline-lg text-headline-lg text-on-surface font-semibold tracking-tight">
               Integrations &amp; Settings
             </h1>
             <p className="font-body-md text-body-md text-on-surface-variant max-w-2xl">
-              Manage OAuth connections to external issue trackers and configure automated action-item handling.
+              Manage connections to external issue trackers and configure automated action-item handling.
             </p>
-          </div>
-
-          <div className="flex items-center gap-space-sm self-start md:self-auto">
-            <ThemeToggle variant="button" />
-            <div className="flex items-center gap-1.5 px-space-md py-1.5 rounded-lg bg-surface-container text-on-surface font-label-md text-label-md shadow-sm border border-surface-container-highest/60">
-              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-              <span className="font-medium text-on-surface">OAuth 2.0 Enabled</span>
-              <span className="material-symbols-outlined text-[16px] text-on-surface-variant ml-0.5">
-                verified_user
-              </span>
-            </div>
           </div>
         </div>
 
@@ -279,15 +288,15 @@ export const IntegrationsSettingsView: React.FC<IntegrationsSettingsViewProps> =
                             jiraConnected ? 'bg-emerald-500' : 'bg-secondary/40'
                           }`}
                         />
-                        {jiraConnected ? 'acme-corp.atlassian.net' : 'Disconnected'}
+                        {jiraConnected ? (jiraInstance || 'Atlassian Cloud') : 'Disconnected'}
                       </span>
                     </div>
                   </div>
 
                   {jiraConnected ? (
-                    <div className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 font-label-sm text-label-sm font-semibold flex items-center gap-1">
+                    <div className="px-2.5 py-1 rounded bg-emerald-50 text-emerald-700 font-label-sm text-label-sm font-semibold flex items-center gap-1">
                       <span className="material-symbols-outlined text-[14px]">check_circle</span>
-                      <span>OAuth 2.0 Active</span>
+                      <span>Connected</span>
                     </div>
                   ) : (
                     <button
@@ -319,11 +328,15 @@ export const IntegrationsSettingsView: React.FC<IntegrationsSettingsViewProps> =
                         onChange={(e) => setJiraProject(e.target.value)}
                         className="w-full h-10 pl-3 pr-9 rounded-lg bg-surface-container-low text-on-surface font-body-sm text-body-sm appearance-none outline-none focus:bg-surface-container-lowest shadow-sm transition-all cursor-pointer border border-transparent focus:border-primary/40"
                       >
-                        {jiraProjects.map((p) => (
-                          <option key={p.id} value={p.name}>
-                            {p.name}
-                          </option>
-                        ))}
+                        {jiraProjects.length === 0 ? (
+                          <option value="">No Jira projects loaded</option>
+                        ) : (
+                          jiraProjects.map((p) => (
+                            <option key={p.id} value={p.name}>
+                              {p.name}
+                            </option>
+                          ))
+                        )}
                       </select>
                       <span className="material-symbols-outlined pointer-events-none absolute right-3 top-2.5 text-on-surface-variant text-[18px]">
                         expand_more
@@ -424,15 +437,15 @@ export const IntegrationsSettingsView: React.FC<IntegrationsSettingsViewProps> =
                             trelloConnected ? 'bg-emerald-500' : 'bg-secondary/40'
                           }`}
                         />
-                        {trelloConnected ? 'Connected as @alexrivera' : 'Disconnected'}
+                        {trelloConnected ? (trelloUser ? `Connected as ${trelloUser}` : 'Connected') : 'Disconnected'}
                       </span>
                     </div>
                   </div>
 
                   {trelloConnected ? (
-                    <div className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 font-label-sm text-label-sm font-semibold flex items-center gap-1">
+                    <div className="px-2.5 py-1 rounded bg-emerald-50 text-emerald-700 font-label-sm text-label-sm font-semibold flex items-center gap-1">
                       <span className="material-symbols-outlined text-[14px]">check_circle</span>
-                      <span>OAuth 2.0 Active</span>
+                      <span>Connected</span>
                     </div>
                   ) : (
                     <button
@@ -476,11 +489,15 @@ export const IntegrationsSettingsView: React.FC<IntegrationsSettingsViewProps> =
                         }}
                         className="w-full h-10 pl-3 pr-9 rounded-lg bg-surface-container-low text-on-surface font-body-sm text-body-sm appearance-none outline-none focus:bg-surface-container-lowest shadow-sm transition-all cursor-pointer border border-transparent focus:border-primary/40"
                       >
-                        {trelloBoards.map((b) => (
-                          <option key={b.id} value={b.name}>
-                            {b.name}
-                          </option>
-                        ))}
+                        {trelloBoards.length === 0 ? (
+                          <option value="">No Trello boards loaded</option>
+                        ) : (
+                          trelloBoards.map((b) => (
+                            <option key={b.id} value={b.name}>
+                              {b.name}
+                            </option>
+                          ))
+                        )}
                       </select>
                       <span className="material-symbols-outlined pointer-events-none absolute right-3 top-2.5 text-on-surface-variant text-[18px]">
                         expand_more
@@ -505,11 +522,15 @@ export const IntegrationsSettingsView: React.FC<IntegrationsSettingsViewProps> =
                         onChange={(e) => setTrelloList(e.target.value)}
                         className="w-full h-10 pl-3 pr-9 rounded-lg bg-surface-container-low text-on-surface font-body-sm text-body-sm appearance-none outline-none focus:bg-surface-container-lowest shadow-sm transition-all cursor-pointer border border-transparent focus:border-primary/40"
                       >
-                        {trelloLists.map((l) => (
-                          <option key={l.id} value={l.name}>
-                            {l.name}
-                          </option>
-                        ))}
+                        {trelloLists.length === 0 ? (
+                          <option value="">No lists loaded</option>
+                        ) : (
+                          trelloLists.map((l) => (
+                            <option key={l.id} value={l.name}>
+                              {l.name}
+                            </option>
+                          ))
+                        )}
                       </select>
                       <span className="material-symbols-outlined pointer-events-none absolute right-3 top-2.5 text-on-surface-variant text-[18px]">
                         expand_more
@@ -767,44 +788,10 @@ export const IntegrationsSettingsView: React.FC<IntegrationsSettingsViewProps> =
             </label>
           </div>
         </div>
-
-        {/* Section 4: Workspace Appearance & Theme */}
-        <div className="flex flex-col gap-space-md">
-          <div className="flex items-center gap-space-sm">
-            <div className="w-8 h-8 rounded-lg bg-surface-container flex items-center justify-center text-primary">
-              <span className="material-symbols-outlined text-[20px]">palette</span>
-            </div>
-            <div>
-              <h2 className="font-headline-sm text-headline-sm text-on-surface font-semibold">
-                Workspace Appearance &amp; Color Theme
-              </h2>
-              <p className="font-body-sm text-body-sm text-on-surface-variant">
-                Toggle between Light Mode and Stitch Dark Mode theme across all console views.
-              </p>
-            </div>
-          </div>
-
-          <div className="bg-surface-container-lowest rounded-xl shadow-sm p-space-lg flex flex-col sm:flex-row sm:items-center justify-between gap-space-md border border-surface-container-highest/60">
-            <div className="flex items-center gap-space-md">
-              <div className="w-10 h-10 rounded-xl bg-surface-container-high flex items-center justify-center text-primary shrink-0">
-                <span className="material-symbols-outlined text-[24px]">contrast</span>
-              </div>
-              <div className="flex flex-col">
-                <span className="font-body-lg text-body-lg font-semibold text-on-surface">
-                  Interface Theme Mode
-                </span>
-                <span className="font-body-sm text-body-sm text-on-surface-variant">
-                  Select your preferred workspace aesthetic. Syncs automatically to your local browser storage.
-                </span>
-              </div>
-            </div>
-            <ThemeToggle variant="segmented" />
-          </div>
-        </div>
       </div>
 
       {/* Sticky Bottom Footer Bar */}
-      <div className="fixed bottom-0 left-64 right-0 bg-surface-container-lowest/95 backdrop-blur-md shadow-[0_-4px_16px_rgba(0,0,0,0.04)] z-30 border-t border-surface-variant/40">
+      <div className="fixed bottom-0 left-64 right-0 bg-surface-container-lowest shadow-[0_-4px_16px_rgba(0,0,0,0.04)] z-30 border-t border-surface-variant/40">
         <div className="max-w-7xl mx-auto px-space-md sm:px-space-xl py-3.5 flex items-center justify-between">
           <div className="flex items-center gap-space-sm text-on-surface-variant font-body-sm text-body-sm">
             <span className="material-symbols-outlined text-primary text-[18px]">cloud_sync</span>

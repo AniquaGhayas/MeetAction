@@ -1,13 +1,16 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { LoginCard } from '../components/auth/LoginCard';
 import { PageFooter } from '../components/auth/PageFooter';
 import { ThemeToggle } from '../components/common/ThemeToggle';
+import { apiClient } from '../api/client';
 
 interface LoginPageProps {
   onLoginSuccess?: () => void;
 }
 
 export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
+  const [authError, setAuthError] = useState<string | null>(null);
+
   const handleGoogleSignIn = () => {
     console.log('Initiating Google SSO flow...');
   };
@@ -16,10 +19,14 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
     console.log('Initiating Atlassian Jira SSO flow...');
   };
 
-  const handleEmailSignIn = (credentials: { email: string; password: string; rememberDevice: boolean }) => {
-    console.log('Authenticating credentials:', credentials);
-    // Simulate auth success — replace with real API call
-    setTimeout(() => onLoginSuccess?.(), 1800);
+  const handleEmailSignIn = async (credentials: { email: string; password: string; rememberDevice: boolean }) => {
+    setAuthError(null);
+    try {
+      await apiClient.login(credentials.email, credentials.password);
+      onLoginSuccess?.();
+    } catch (err: any) {
+      setAuthError(err.message || 'Sign-in failed. Check your credentials and try again.');
+    }
   };
 
   return (
@@ -31,17 +38,12 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
 
       <main className="w-full max-w-md mx-auto relative">
         <div className="flex flex-col w-full items-center justify-center py-space-sm sm:py-space-md">
-          {/* Subtle decorative ambient radial glow behind auth card */}
-          <div
-            className="absolute w-96 h-96 bg-primary-fixed-dim/20 rounded-full blur-3xl pointer-events-none -z-10"
-            style={{ transform: 'translateY(-10%)' }}
-          />
-
           {/* Main Login Card */}
           <LoginCard
             onGoogleSignIn={handleGoogleSignIn}
             onAtlassianSignIn={handleAtlassianSignIn}
             onEmailSignIn={handleEmailSignIn}
+            authError={authError}
           />
 
           {/* Page Utility Footer */}

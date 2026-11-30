@@ -200,12 +200,14 @@ function runSemanticRuleExtraction(turns: TranscriptTurn[], rawText: string): Ex
           }
         }
 
-        // Determine assignee
+        // Determine assignee dynamically from turn speakers
         let assignee = turn.speaker.name;
-        const addressed = text.match(/(?:Sarah|Alex|David|Elena|Marcus|John|Alice|Bob)/i);
-        if (text.toLowerCase().includes('can you') || text.toLowerCase().includes('make sure')) {
+        const speakerNames = turns.map((t) => t.speaker.name).filter(Boolean);
+        const nameRegex = speakerNames.length > 0 ? new RegExp(`\\b(${speakerNames.map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})\\b`, 'i') : null;
+        const addressed = nameRegex ? text.match(nameRegex) : null;
+        if (text.toLowerCase().includes('can you') || text.toLowerCase().includes('make sure') || text.toLowerCase().includes('please')) {
           if (addressed) {
-            assignee = addressed[0];
+            assignee = addressed[1] || addressed[0];
           }
         }
 
@@ -233,11 +235,11 @@ function runSemanticRuleExtraction(turns: TranscriptTurn[], rawText: string): Ex
   if (results.length === 0) {
     // Fallback if no specific commitment pattern triggered
     results.push({
-      description: 'Review meeting notes and coordinate action item dispatch',
-      assignee: turns[0]?.speaker.name || 'Team Lead',
-      due_date: 'Friday EOD',
+      description: 'Review and confirm meeting follow-ups',
+      assignee: turns[0]?.speaker.name || 'Unassigned',
+      due_date: 'Unspecified',
       source_snippet: rawText.slice(0, 120),
-      confidence: 90,
+      confidence: 85,
     });
   }
 

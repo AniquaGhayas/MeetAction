@@ -67,25 +67,97 @@ export interface ApiMeetingDetailResponse {
 }
 
 const API_BASE = '/api';
+const TOKEN_KEY = 'meetaction_jwt';
+
+// --- Token helpers ---
+export const authToken = {
+  get(): string | null {
+    return localStorage.getItem(TOKEN_KEY);
+  },
+  set(token: string): void {
+    localStorage.setItem(TOKEN_KEY, token);
+  },
+  clear(): void {
+    localStorage.removeItem(TOKEN_KEY);
+  },
+};
+
+/** Build fetch headers, injecting Authorization when a token is present. */
+function authHeaders(extra: Record<string, string> = {}): Record<string, string> {
+  const token = authToken.get();
+  return token
+    ? { Authorization: `Bearer ${token}`, ...extra }
+    : { ...extra };
+}
+
+/** Authenticated fetch wrapper — adds the JWT header automatically. */
+async function apiFetch(input: string, init: RequestInit = {}): Promise<Response> {
+  const headers = {
+    ...authHeaders(init.headers as Record<string, string>),
+  };
+  return fetch(input, { ...init, headers });
+}
 
 export const apiClient = {
+  // --- Auth ---
+  async login(email: string, password: string): Promise<{ token: string; user: { id: string; email: string; name?: string } }> {
+    const res = await fetch(`${API_BASE}/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error || 'Login failed');
+    }
+    const data = await res.json();
+    if (data.token) authToken.set(data.token);
+    return data;
+  },
+
+  async register(email: string, password: string, name?: string): Promise<{ token: string; user: { id: string; email: string } }> {
+    const res = await fetch(`${API_BASE}/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password, name }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error || 'Registration failed');
+    }
+    const data = await res.json();
+    if (data.token) authToken.set(data.token);
+    return data;
+  },
+
+  async getMe(): Promise<{ id: string; email: string; name?: string } | null> {
+    const res = await apiFetch(`${API_BASE}/auth/me`);
+    if (!res.ok) return null;
+    const data = await res.json();
+    return data.user || null;
+  },
+
+  logout(): void {
+    authToken.clear();
+  },
+
   // Health
   async getHealth() {
-    const res = await fetch(`${API_BASE}/health`);
+    const res = await apiFetch(`${API_BASE}/health`);
     if (!res.ok) throw new Error('Health check failed');
     return res.json();
   },
 
   // Meetings
   async getMeetings(): Promise<ApiMeeting[]> {
-    const res = await fetch(`${API_BASE}/meetings`);
+    const res = await apiFetch(`${API_BASE}/meetings`);
     if (!res.ok) throw new Error('Failed to fetch meetings');
     const data = await res.json();
     return data.meetings || [];
   },
 
   async getMeeting(id: string): Promise<ApiMeetingDetailResponse> {
-    const res = await fetch(`${API_BASE}/meetings/${id}`);
+    const res = await apiFetch(`${API_BASE}/meetings/${id}`);
     if (!res.ok) throw new Error('Failed to fetch meeting details');
     return res.json();
   },
@@ -103,8 +175,10 @@ export const apiClient = {
       audioFile instanceof File ? audioFile.name : `audio-recording-${Date.now()}.webm`;
     formData.append('file', audioFile, filename);
 
-    const res = await fetch(`${API_BASE}/meetings`, {
+    const res = await apiFetch(`${API_BASE}/meetings`, {
       method: 'POST',
+      // No Content-Type header — browser sets it with the boundary for FormData
+      headers: authHeaders(),
       body: formData,
     });
 
@@ -120,14 +194,10 @@ export const apiClient = {
     transcript: string,
     destination: string = 'jira'
   ): Promise<{ meeting: ApiMeeting }> {
-    const res = await fetch(`${API_BASE}/meetings`, {
+    const res = await apiFetch(`${API_BASE}/meetings`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        title,
-        transcript,
-        destination,
-      }),
+      body: JSON.stringify({ title, transcript, destination }),
     });
 
     if (!res.ok) {
@@ -142,7 +212,7 @@ export const apiClient = {
     itemId: string,
     updates: Partial<ApiActionItem>
   ): Promise<{ item: ApiActionItem }> {
-    const res = await fetch(`${API_BASE}/items/${itemId}`, {
+    const res = await apiFetch(`${API_BASE}/items/${itemId}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(updates),
@@ -161,7 +231,7 @@ export const apiClient = {
       destination?: any;
     }
   ): Promise<{ item: ApiActionItem }> {
-    const res = await fetch(`${API_BASE}/meetings/${meetingId}/items`, {
+    const res = await apiFetch(`${API_BASE}/meetings/${meetingId}/items`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(item),
@@ -172,14 +242,12 @@ export const apiClient = {
   },
 
   async deleteActionItem(itemId: string) {
-    const res = await fetch(`${API_BASE}/items/${itemId}`, {
-      method: 'DELETE',
-    });
+    const res = await apiFetch(`${API_BASE}/items/${itemId}`, { method: 'DELETE' });
     if (!res.ok) throw new Error('Failed to delete item');
     return res.json();
   },
 
-  // Push to Jira/Trello (Phase 5 Step 13)
+  // Push to Jira/Trello
   async pushItems(
     meetingId: string,
     options?: {
@@ -201,13 +269,9 @@ export const apiClient = {
       status: string;
       error?: string;
     }>;
-    summary?: {
-      total: number;
-      succeeded: number;
-      failed: number;
-    };
+    summary?: { total: number; succeeded: number; failed: number };
   }> {
-    const res = await fetch(`${API_BASE}/meetings/${meetingId}/push`, {
+    const res = await apiFetch(`${API_BASE}/meetings/${meetingId}/push`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(options || {}),
@@ -226,16 +290,16 @@ export const apiClient = {
     totalActionItems: number;
     totalTicketsCreated: number;
   }> {
-    const res = await fetch(`${API_BASE}/stats`);
+    const res = await apiFetch(`${API_BASE}/stats`);
     if (!res.ok) throw new Error('Failed to fetch stats');
     const data = await res.json();
     return data.stats;
   },
 
-  // Integrations & OAuth (Phase 5 Step 11 & Step 12)
+  // Integrations & OAuth
   async getIntegrations(userId?: string) {
     const url = userId ? `${API_BASE}/integrations?userId=${userId}` : `${API_BASE}/integrations`;
-    const res = await fetch(url);
+    const res = await apiFetch(url);
     if (!res.ok) throw new Error('Failed to fetch integrations');
     return res.json();
   },
@@ -247,7 +311,7 @@ export const apiClient = {
     apiKey?: string;
     userId?: string;
   }) {
-    const res = await fetch(`${API_BASE}/integrations`, {
+    const res = await apiFetch(`${API_BASE}/integrations`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(data),
@@ -256,10 +320,10 @@ export const apiClient = {
     return res.json();
   },
 
-  // Jira API Adapters (Step 11)
+  // Jira API Adapters
   async getJiraProjects(userId?: string): Promise<Array<{ id: string; key: string; name: string }>> {
     const url = userId ? `${API_BASE}/integrations/jira/projects?userId=${userId}` : `${API_BASE}/integrations/jira/projects`;
-    const res = await fetch(url);
+    const res = await apiFetch(url);
     if (!res.ok) return [];
     const data = await res.json();
     return data.projects || [];
@@ -269,14 +333,14 @@ export const apiClient = {
     const params = new URLSearchParams();
     if (userId) params.set('userId', userId);
     if (projectId) params.set('projectId', projectId);
-    const res = await fetch(`${API_BASE}/integrations/jira/issuetypes?${params.toString()}`);
+    const res = await apiFetch(`${API_BASE}/integrations/jira/issuetypes?${params.toString()}`);
     if (!res.ok) return [];
     const data = await res.json();
     return data.issueTypes || [];
   },
 
   async testJiraConnection(userId?: string): Promise<{ success: boolean; message: string; instance: string }> {
-    const res = await fetch(`${API_BASE}/integrations/jira/test`, {
+    const res = await apiFetch(`${API_BASE}/integrations/jira/test`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ userId: userId || 'default_user' }),
@@ -285,10 +349,10 @@ export const apiClient = {
     return res.json();
   },
 
-  // Trello API Adapters (Step 12)
+  // Trello API Adapters
   async getTrelloBoards(userId?: string): Promise<Array<{ id: string; name: string; desc?: string }>> {
     const url = userId ? `${API_BASE}/integrations/trello/boards?userId=${userId}` : `${API_BASE}/integrations/trello/boards`;
-    const res = await fetch(url);
+    const res = await apiFetch(url);
     if (!res.ok) return [];
     const data = await res.json();
     return data.boards || [];
@@ -298,14 +362,14 @@ export const apiClient = {
     const params = new URLSearchParams();
     if (userId) params.set('userId', userId);
     if (boardId) params.set('boardId', boardId);
-    const res = await fetch(`${API_BASE}/integrations/trello/lists?${params.toString()}`);
+    const res = await apiFetch(`${API_BASE}/integrations/trello/lists?${params.toString()}`);
     if (!res.ok) return [];
     const data = await res.json();
     return data.lists || [];
   },
 
   async testTrelloConnection(userId?: string): Promise<{ success: boolean; message: string; user: string }> {
-    const res = await fetch(`${API_BASE}/integrations/trello/test`, {
+    const res = await apiFetch(`${API_BASE}/integrations/trello/test`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ userId: userId || 'default_user' }),
@@ -316,13 +380,13 @@ export const apiClient = {
 
   // OAuth Start Endpoints
   async getJiraAuthUrl(): Promise<string> {
-    const res = await fetch(`${API_BASE}/auth/jira`);
+    const res = await apiFetch(`${API_BASE}/auth/jira`);
     const data = await res.json();
     return data.authUrl || '';
   },
 
   async getTrelloAuthUrl(): Promise<string> {
-    const res = await fetch(`${API_BASE}/auth/trello`);
+    const res = await apiFetch(`${API_BASE}/auth/trello`);
     const data = await res.json();
     return data.authUrl || '';
   },

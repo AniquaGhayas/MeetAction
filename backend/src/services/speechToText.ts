@@ -15,7 +15,74 @@ export async function transcribeAudio(
 ): Promise<SttResult> {
   console.log(`[STT Service] Transcribing audio file: ${filePath} for meeting ${meetingId}`);
 
-  // Check if OpenAI API key is available
+  // 1. Try Deepgram API if key is available (Supports nova-2 + speaker diarization)
+  if (config.deepgramApiKey) {
+    try {
+      console.log('[STT Service] Calling Deepgram API (Nova-2 with Diarization)...');
+      const fileBuffer = fs.readFileSync(filePath);
+      const ext = path.extname(filePath).toLowerCase();
+      const mimeType = ext === '.mp3' ? 'audio/mp3' : ext === '.m4a' ? 'audio/m4a' : 'audio/wav';
+
+      const response = await fetch(
+        'https://api.deepgram.com/v1/listen?model=nova-2&smart_format=true&diarize=true&punctuate=true',
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Token ${config.deepgramApiKey}`,
+            'Content-Type': mimeType,
+          },
+          body: fileBuffer,
+        }
+      );
+
+      if (response.ok) {
+        const data: any = await response.json();
+        const alt = data.results?.channels?.[0]?.alternatives?.[0];
+        const rawTranscript = alt?.transcript || '';
+
+        const paragraphs = alt?.paragraphs?.paragraphs || [];
+        const turns: TranscriptTurn[] = [];
+        let turnIdx = 1;
+
+        if (paragraphs.length > 0) {
+          for (const p of paragraphs) {
+            const speakerNum = p.speaker ?? 0;
+            const speakerName = `Speaker ${speakerNum + 1}`;
+            const startSec = Math.floor(p.start || 0);
+            const timestamp = `${String(Math.floor(startSec / 60)).padStart(2, '0')}:${String(startSec % 60).padStart(2, '0')}`;
+            const text = p.sentences?.map((s: any) => s.text).join(' ') || '';
+
+            turns.push({
+              id: turnIdx++,
+              meetingId,
+              speaker: {
+                name: speakerName,
+                initials: `S${speakerNum + 1}`,
+                colorClass: speakerNum % 2 === 0 ? 'bg-secondary text-on-secondary' : 'bg-primary text-on-primary',
+              },
+              timestamp,
+              text,
+            });
+          }
+        }
+
+        if (rawTranscript.trim()) {
+          console.log(`[STT Service] Deepgram transcription successful! (${turns.length} turns)`);
+          return {
+            rawTranscript,
+            turns: turns.length > 0 ? turns : parseRawTextIntoTurns(rawTranscript, meetingId),
+          };
+        }
+      } else {
+        const errText = await response.text();
+        console.warn('[STT Service] Deepgram API returned error, falling back:', errText);
+      }
+    } catch (err: any) {
+      console.warn('[STT Service] Deepgram call error:', err.message);
+    }
+  }
+
+  // 2. Check if OpenAI API key is available (Whisper fallback)
   if (config.openaiApiKey) {
     try {
       console.log('[STT Service] Using OpenAI Whisper API...');

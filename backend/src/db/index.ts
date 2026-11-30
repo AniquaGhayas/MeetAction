@@ -1,9 +1,11 @@
 import fs from 'fs';
 import path from 'path';
 import { config } from '../config';
-import { Meeting, ActionItem, TranscriptTurn, Integration } from '../types';
+import { Meeting, ActionItem, TranscriptTurn, Integration, User } from '../types';
+import { encryptToken, decryptToken, hashPassword } from '../utils/security';
 
 interface DatabaseSchema {
+  users: Record<string, User>;
   meetings: Record<string, Meeting>;
   actionItems: Record<string, ActionItem>;
   transcriptTurns: Record<string, TranscriptTurn[]>;
@@ -14,6 +16,7 @@ const dbFilePath = path.join(config.dataDir, 'store.json');
 
 class Database {
   private data: DatabaseSchema = {
+    users: {},
     meetings: {},
     actionItems: {},
     transcriptTurns: {},
@@ -52,216 +55,63 @@ class Database {
   }
 
   private seedInitialData() {
-    const demoMeetingId = '1';
+    this.data.users = this.data.users || {};
+    this.data.meetings = this.data.meetings || {};
+    this.data.actionItems = this.data.actionItems || {};
+    this.data.transcriptTurns = this.data.transcriptTurns || {};
+    this.data.integrations = this.data.integrations || {};
+
     const now = new Date().toISOString();
 
-    const meeting1: Meeting = {
-      id: demoMeetingId,
-      userId: 'default_user',
-      title: 'Sprint 42 Backlog Grooming',
-      sourceType: 'audio',
-      rawTranscript: `Alex Mercer: Looking at our p99 latency spikes during yesterday's stress test, our session store started thrashing memory limits.
-Sarah Chen: Agreed, I can coordinate with the platform infrastructure team.
-Alex Mercer: We definitely need to fix the Redis cache eviction policy before Thursday's load test.
-Elena Rostova: That should resolve the timeout issues in the user profile gateway.
-Alex Mercer: Also Sarah, make sure to update the API docs by Friday 5 PM so the mobile team isn't blocked.
-Marcus Vance: I will spin up the staging Kafka cluster tomorrow morning.`,
-      audioFileUrl: '/uploads/audio/demo-sprint-grooming.wav',
-      status: 'ready_for_review',
-      destination: 'jira',
-      duration: '45 min',
-      createdAt: new Date(Date.now() - 3600000 * 4).toISOString(),
-      updatedAt: now,
-      actionItemsCount: 3,
-      tickets: ['JIRA-104', 'JIRA-105'],
-    };
-
-    const turns1: TranscriptTurn[] = [
-      {
-        id: 1,
-        meetingId: demoMeetingId,
-        speaker: { name: 'Alex Mercer', initials: 'AM', colorClass: 'bg-secondary text-on-secondary' },
-        timestamp: '04:12',
-        text: "Looking at our p99 latency spikes during yesterday's stress test, our session store started thrashing memory limits. We definitely need to fix the Redis cache eviction policy before Thursday's load test.",
-        actionItem: {
-          number: 1,
-          confidence: 98,
-          quote: "We definitely need to fix the Redis cache eviction policy before Thursday's load test.",
-        },
-      },
-      {
-        id: 2,
-        meetingId: demoMeetingId,
-        speaker: { name: 'Sarah Chen', initials: 'SC', colorClass: 'bg-primary text-on-primary' },
-        timestamp: '05:01',
-        text: 'Agreed, I can coordinate with the platform infrastructure team.',
-      },
-      {
-        id: 3,
-        meetingId: demoMeetingId,
-        speaker: { name: 'Elena Rostova', initials: 'ER', colorClass: 'bg-surface-container-highest text-on-surface' },
-        timestamp: '05:45',
-        text: "That should resolve the timeout issues in the user profile gateway. Also Sarah, make sure to update the API docs by Friday 5 PM so the mobile team isn't blocked.",
-        actionItem: {
-          number: 2,
-          confidence: 94,
-          quote: "Also Sarah, make sure to update the API docs by Friday 5 PM so the mobile team isn't blocked.",
-        },
-      },
-      {
-        id: 4,
-        meetingId: demoMeetingId,
-        speaker: { name: 'Marcus Vance', initials: 'MV', colorClass: 'bg-secondary-fixed text-on-secondary-fixed' },
-        timestamp: '08:20',
-        text: 'I will spin up the staging Kafka cluster tomorrow morning.',
-        actionItem: {
-          number: 3,
-          confidence: 99,
-          quote: 'I will spin up the staging Kafka cluster tomorrow morning.',
-        },
-      },
-    ];
-
-    const items1: ActionItem[] = [
-      {
-        id: 'item-1',
-        meetingId: demoMeetingId,
-        description: 'Fix Redis cache eviction policy before load testing',
-        assigneeRaw: 'Alex Mercer',
-        assignee: { name: 'Alex Mercer', initials: 'AM', colorClass: 'bg-secondary text-on-secondary' },
-        dueDate: 'Oct 24, 2024',
-        sourceSnippet: "Session store experiencing memory spikes during yesterday's stress testing. Must resolve eviction settings ahead of Thursday.",
-        timestamp: '04:12',
-        status: 'approved',
-        included: true,
-        excluded: false,
-        confidence: 98,
-        destination: { icon: 'bug_report', label: 'Jira: Backend / Bug', colorClass: 'bg-secondary-container text-on-secondary-fixed' },
+    // Seed default user if not exists
+    if (!this.data.users['default_user']) {
+      this.data.users['default_user'] = {
+        id: 'default_user',
+        email: 'user@meetaction.local',
+        name: 'Workspace User',
+        passwordHash: hashPassword('password123'),
         createdAt: now,
-        updatedAt: now,
-      },
-      {
-        id: 'item-2',
-        meetingId: demoMeetingId,
-        description: 'Update user profile gateway API documentation',
-        assigneeRaw: 'Sarah Chen',
-        assignee: { name: 'Sarah Chen', initials: 'SC', colorClass: 'bg-surface-container-highest text-on-surface' },
-        dueDate: 'Oct 25, 2024',
-        sourceSnippet: "Ensure mobile team isn't blocked on the new auth payload schemas by updating Swagger spec.",
-        timestamp: '05:45',
-        status: 'pending',
-        included: true,
-        excluded: false,
-        confidence: 94,
-        destination: { icon: 'task_alt', label: 'Jira: Docs / Task', colorClass: 'bg-surface-container-high text-on-surface' },
-        createdAt: now,
-        updatedAt: now,
-      },
-      {
-        id: 'item-3',
-        meetingId: demoMeetingId,
-        description: 'Spin up staging Kafka cluster and configure schema registry',
-        assigneeRaw: 'Marcus Vance',
-        assignee: { name: 'Marcus Vance', initials: 'MV', colorClass: 'bg-secondary-fixed text-on-secondary-fixed' },
-        dueDate: 'Tomorrow 9:00 AM',
-        sourceSnippet: 'Deploy multi-broker event stream environment for async notification pipeline.',
-        timestamp: '08:20',
-        status: 'approved',
-        included: true,
-        excluded: false,
-        confidence: 99,
-        destination: { icon: 'view_kanban', label: 'Trello: DevOps / Doing', colorClass: 'bg-primary-container text-on-primary-fixed' },
-        createdAt: now,
-        updatedAt: now,
-      },
-    ];
+      };
+    }
 
-    this.data.meetings[demoMeetingId] = meeting1;
-    this.data.transcriptTurns[demoMeetingId] = turns1;
-    items1.forEach((it) => {
-      this.data.actionItems[it.id] = it;
-    });
+    if (!this.data.integrations['default_user']) {
+      this.data.integrations['default_user'] = [
+        {
+          id: 'int-jira',
+          userId: 'default_user',
+          provider: 'jira',
+          connected: !!(config.jira.clientId && config.jira.clientSecret),
+          instanceUrl: config.jira.instanceUrl || '',
+          connectedAt: now,
+        },
+        {
+          id: 'int-trello',
+          userId: 'default_user',
+          provider: 'trello',
+          connected: !!(config.trello.apiKey && config.trello.apiSecret),
+          apiKey: config.trello.apiKey || '',
+          connectedAt: now,
+        },
+      ];
+    }
+  }
 
-    // Seed other meetings to match dashboard
-    const otherMeetings: Meeting[] = [
-      {
-        id: '2',
-        userId: 'default_user',
-        title: 'Q4 Product Roadmap Sync',
-        sourceType: 'audio',
-        rawTranscript: 'Discussion regarding Q4 delivery goals, user growth milestones and retention dashboard.',
-        status: 'ready_for_review',
-        destination: 'jira',
-        duration: '58 min',
-        createdAt: new Date(Date.now() - 3600000 * 24).toISOString(),
-        updatedAt: now,
-        actionItemsCount: 4,
-      },
-      {
-        id: '3',
-        userId: 'default_user',
-        title: 'Client Onboarding - FinTech Core',
-        sourceType: 'text',
-        rawTranscript: 'Reviewing customer security requirements, SSO configuration, and webhook signing keys.',
-        status: 'ready_for_review',
-        destination: 'trello',
-        duration: '30 min',
-        createdAt: new Date(Date.now() - 3600000 * 48).toISOString(),
-        updatedAt: now,
-        actionItemsCount: 3,
-      },
-      {
-        id: '4',
-        userId: 'default_user',
-        title: 'Architecture: Vector DB Migration',
-        sourceType: 'audio',
-        rawTranscript: 'Migrating vector embeddings from Pinecone to self-hosted pgvector cluster.',
-        status: 'synced',
-        destination: 'jira',
-        duration: '62 min',
-        createdAt: new Date(Date.now() - 3600000 * 72).toISOString(),
-        updatedAt: now,
-        actionItemsCount: 9,
-        tickets: ['JIRA-98', 'Trello #42'],
-      },
-      {
-        id: '5',
-        userId: 'default_user',
-        title: 'Weekly B2B Sales & GTM Pipeline',
-        sourceType: 'text',
-        rawTranscript: 'Pipeline review for Enterprise tier prospects, demo schedules, and procurement contracts.',
-        status: 'synced',
-        destination: 'trello',
-        duration: '40 min',
-        createdAt: new Date(Date.now() - 3600000 * 96).toISOString(),
-        updatedAt: now,
-        actionItemsCount: 5,
-        tickets: ['Trello #39'],
-      },
-    ];
+  // Users
+  getUserByEmail(email: string): User | null {
+    if (!email) return null;
+    const clean = email.trim().toLowerCase();
+    return Object.values(this.data.users || {}).find((u) => u.email.toLowerCase() === clean) || null;
+  }
 
-    otherMeetings.forEach((m) => {
-      this.data.meetings[m.id] = m;
-    });
+  getUserById(id: string): User | null {
+    return (this.data.users || {})[id] || null;
+  }
 
-    this.data.integrations['default_user'] = [
-      {
-        id: 'int-jira',
-        userId: 'default_user',
-        provider: 'jira',
-        connected: true,
-        instanceUrl: 'https://company.atlassian.net',
-        connectedAt: now,
-      },
-      {
-        id: 'int-trello',
-        userId: 'default_user',
-        provider: 'trello',
-        connected: true,
-        apiKey: 'trello_key_demo',
-        connectedAt: now,
-      },
-    ];
+  saveUser(user: User): User {
+    this.data.users = this.data.users || {};
+    this.data.users[user.id] = user;
+    this.persist();
+    return user;
   }
 
   // Meetings
@@ -356,18 +206,33 @@ Marcus Vance: I will spin up the staging Kafka cluster tomorrow morning.`,
     return turns;
   }
 
-  // Integrations
+  // Integrations with AES-256 Token Encryption at rest (FR27)
   getIntegrations(userId: string = 'default_user'): Integration[] {
-    return this.data.integrations[userId] || [];
+    const rawList = this.data.integrations[userId] || [];
+    return rawList.map((item) => ({
+      ...item,
+      apiKey: item.apiKey ? decryptToken(item.apiKey) : undefined,
+      accessToken: item.accessToken ? decryptToken(item.accessToken) : undefined,
+      refreshToken: item.refreshToken ? decryptToken(item.refreshToken) : undefined,
+    }));
   }
 
   saveIntegration(integration: Integration): Integration {
     const userInts = this.data.integrations[integration.userId] || [];
     const idx = userInts.findIndex((i) => i.provider === integration.provider);
+
+    // Encrypt sensitive credential tokens before writing to storage
+    const encryptedIntegration: Integration = {
+      ...integration,
+      apiKey: integration.apiKey ? encryptToken(integration.apiKey) : undefined,
+      accessToken: integration.accessToken ? encryptToken(integration.accessToken) : undefined,
+      refreshToken: integration.refreshToken ? encryptToken(integration.refreshToken) : undefined,
+    };
+
     if (idx >= 0) {
-      userInts[idx] = integration;
+      userInts[idx] = encryptedIntegration;
     } else {
-      userInts.push(integration);
+      userInts.push(encryptedIntegration);
     }
     this.data.integrations[integration.userId] = userInts;
     this.persist();

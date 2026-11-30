@@ -78,6 +78,14 @@ export interface Meeting {
   actionItemsCount?: number;
 }
 
+export interface User {
+  id: string;
+  email: string;
+  passwordHash: string;
+  name?: string;
+  createdAt: string;
+}
+
 export interface Integration {
   id: string;
   userId: string;
@@ -85,5 +93,7 @@ export interface Integration {
   connected: boolean;
   instanceUrl?: string;
   apiKey?: string;
+  accessToken?: string;
+  refreshToken?: string;
   connectedAt?: string;
 }

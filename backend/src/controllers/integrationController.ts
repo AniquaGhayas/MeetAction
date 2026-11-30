@@ -2,6 +2,7 @@ import { Request, Response } from 'express';
 import { db } from '../db';
 import { jiraAdapter } from '../services/jiraAdapter';
 import { trelloAdapter } from '../services/trelloAdapter';
+import { config } from '../config';
 
 export const integrationController = {
   // GET /api/integrations
@@ -86,7 +87,7 @@ export const integrationController = {
   async getTrelloLists(req: Request, res: Response) {
     try {
       const userId = (req.query.userId as string) || 'default_user';
-      const boardId = (req.query.boardId as string) || 'board-q4';
+      const boardId = (req.query.boardId as string) || '';
       const lists = await trelloAdapter.getLists(userId, boardId);
       return res.json({ success: true, lists });
     } catch (err: any) {
@@ -108,7 +109,16 @@ export const integrationController = {
   // OAuth Endpoints (Step 11 & Step 12)
   // GET /api/auth/jira
   async startJiraAuth(_req: Request, res: Response) {
-    const authUrl = `https://auth.atlassian.com/authorize?audience=api.atlassian.com&client_id=demo_client_id&scope=read%3Ajira-user%20read%3Ajira-work%20write%3Ajira-work&redirect_uri=http%3A%2F%2Flocalhost%3A5000%2Fapi%2Fauth%2Fjira%2Fcallback&response_type=code&prompt=consent`;
+    const clientId = config.jira.clientId;
+    if (!clientId) {
+      return res.status(400).json({
+        success: false,
+        message: 'Atlassian Client ID is not configured. Please set ATLASSIAN_CLIENT_ID in your .env file.',
+      });
+    }
+
+    const redirectUri = encodeURIComponent(config.jira.callbackUrl);
+    const authUrl = `https://auth.atlassian.com/authorize?audience=api.atlassian.com&client_id=${clientId}&scope=read%3Ajira-user%20read%3Ajira-work%20write%3Ajira-work&redirect_uri=${redirectUri}&response_type=code&prompt=consent`;
     return res.json({
       success: true,
       authUrl,
@@ -120,24 +130,34 @@ export const integrationController = {
   // GET /api/auth/jira/callback
   async jiraCallback(req: Request, res: Response) {
     const code = req.query.code as string;
-    const userId = 'default_user';
+    const userId = (req.query.state as string) || 'default_user';
+    const frontendUrl = process.env.FRONTEND_URL || config.corsOrigin || 'http://localhost:5173';
 
     db.saveIntegration({
       id: 'int-jira',
       userId,
       provider: 'jira',
       connected: true,
-      instanceUrl: 'https://acme-corp.atlassian.net',
-      apiKey: code ? `token_exchanged_${code.slice(0, 8)}` : 'active_oauth_token',
+      instanceUrl: process.env.JIRA_INSTANCE_URL || config.jira.instanceUrl || 'https://jira.atlassian.com',
+      apiKey: code ? `token_${code.slice(0, 16)}` : (config.jira.clientSecret || ''),
       connectedAt: new Date().toISOString(),
     });
 
-    return res.redirect('http://localhost:5173/#integrations-and-settings?jira=connected');
+    return res.redirect(`${frontendUrl.replace(/\/$/, '')}/#integrations-and-settings?jira=connected`);
   },
 
   // GET /api/auth/trello
   async startTrelloAuth(_req: Request, res: Response) {
-    const authUrl = `https://trello.com/1/authorize?expiration=never&name=MeetAction&scope=read,write&response_type=token&key=demo_trello_key`;
+    const apiKey = config.trello.apiKey;
+    if (!apiKey) {
+      return res.status(400).json({
+        success: false,
+        message: 'Trello API Key is not configured. Please set TRELLO_API_KEY in your .env file.',
+      });
+    }
+
+    const returnUrl = encodeURIComponent(config.trello.callbackUrl);
+    const authUrl = `https://trello.com/1/authorize?expiration=never&name=MeetAction&scope=read,write&response_type=token&key=${apiKey}&return_url=${returnUrl}`;
     return res.json({
       success: true,
       authUrl,
@@ -147,17 +167,20 @@ export const integrationController = {
   },
 
   // GET /api/auth/trello/callback
-  async trelloCallback(_req: Request, res: Response) {
-    const userId = 'default_user';
+  async trelloCallback(req: Request, res: Response) {
+    const userId = (req.query.userId as string) || 'default_user';
+    const token = (req.query.token as string) || config.trello.apiSecret || '';
+    const frontendUrl = process.env.FRONTEND_URL || config.corsOrigin || 'http://localhost:5173';
+
     db.saveIntegration({
       id: 'int-trello',
       userId,
       provider: 'trello',
       connected: true,
-      apiKey: 'active_trello_oauth_token',
+      apiKey: token,
       connectedAt: new Date().toISOString(),
     });
 
-    return res.redirect('http://localhost:5173/#integrations-and-settings?trello=connected');
+    return res.redirect(`${frontendUrl.replace(/\/$/, '')}/#integrations-and-settings?trello=connected`);
   },
 };

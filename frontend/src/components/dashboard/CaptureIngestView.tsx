@@ -38,26 +38,7 @@ export const CaptureIngestView: React.FC<CaptureIngestViewProps> = ({
     15, 30, 45, 60, 75, 40, 55, 70, 85, 60, 50, 65, 80, 92, 65, 45, 50, 35, 70, 60, 75, 90, 55, 65,
   ]);
 
-  const sampleTranscripts = {
-    standard: `Alex Rivera: Let's finalize the rollout schedule for the v2.4 billing engine rewrite.
-Sarah Chen: We finished load tests on the payment retry service. It handled 12,000 req/sec comfortably. But we need to patch the webhook idempotency key handling before going live.
-Alex Rivera: Agreed. Sarah, can you own that Jira ticket and make sure PR is reviewed by Thursday at 2 PM?
-Sarah Chen: Yes, putting that on my sprint board right now.
-David Miller: I'll coordinate the status page update and communicate downtime notice to top 20 enterprise accounts by Wednesday noon.
-Alex Rivera: Perfect. Also David, verify with customer success that the audit log exporter is documented in the knowledge base.
-David Miller: Will do. Expect a draft by Friday EOD.
-Alex Rivera: Meeting adjourned, let's ship this!`,
-    vtt: `WEBVTT
 
-00:00:01.000 --> 00:00:04.500
-Alex Rivera: Thanks everyone for joining the Q3 Enterprise Architecture Sync.
-
-00:00:05.100 --> 00:00:10.000
-Elena Rostova: We must configure the OAuth2 SSO provider before next Tuesday or customer onboarding will halt.
-
-00:00:10.500 --> 00:00:16.000
-Marcus Vance: I'll provision the replica cluster in us-east-2 and configure Redis caching by tomorrow 3 PM.`,
-  };
 
   // Timer & visualizer tick when recording
   useEffect(() => {
@@ -171,15 +152,6 @@ Marcus Vance: I'll provision the replica cluster in us-east-2 and configure Redi
     }
   };
 
-  const handleLoadSample = (type: 'standard' | 'vtt') => {
-    const text = sampleTranscripts[type];
-    setTranscript(text);
-    if (!meetingTitle) {
-      setMeetingTitle(
-        type === 'standard' ? 'Billing Engine v2.4 Rollout Sync' : 'Q3 Enterprise Architecture Sync'
-      );
-    }
-  };
 
   const handleGenerate = async () => {
     setIsProcessing(true);
@@ -215,14 +187,19 @@ Marcus Vance: I'll provision the replica cluster in us-east-2 and configure Redi
           createdMeeting = res.meeting;
         } else {
           setProcessingStatus('Uploading transcript file...');
-          const fileText = await selectedRawFile.text().catch(() => transcript || sampleTranscripts.standard);
+          const fileText = await selectedRawFile.text().catch(() => transcript);
           const res = await apiClient.createMeetingFromText(finalTitle, fileText, destination);
           createdMeeting = res.meeting;
         }
       } else {
-        // Paste mode or sample
+        // Paste mode
+        const textToSend = transcript.trim();
+        if (!textToSend) {
+          alert('Please enter or paste meeting transcript text, or select an audio file.');
+          setIsProcessing(false);
+          return;
+        }
         setProcessingStatus('Submitting transcript to AI Pipeline...');
-        const textToSend = transcript.trim() || sampleTranscripts.standard;
         const res = await apiClient.createMeetingFromText(finalTitle, textToSend, destination);
         createdMeeting = res.meeting;
       }
@@ -283,36 +260,26 @@ Marcus Vance: I'll provision the replica cluster in us-east-2 and configure Redi
       {/* Top Context & Header */}
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-space-md">
         <div className="flex flex-col gap-1">
-          <div className="flex items-center gap-space-xs text-primary font-label-md text-label-md uppercase tracking-wider">
+          <div className="flex items-center gap-space-xs font-label-md text-label-md uppercase tracking-wider text-secondary">
             <button
               type="button"
               onClick={onBackToDashboard}
               className="hover:underline flex items-center gap-1 text-on-surface-variant hover:text-primary transition-colors cursor-pointer"
             >
               <span className="material-symbols-outlined text-[16px]">arrow_back</span>
-              <span>Workspace Console</span>
+              <span>Dashboard</span>
             </button>
             <span className="text-outline-variant">/</span>
-            <span className="flex items-center gap-1 font-semibold text-primary">
-              <span className="material-symbols-outlined text-[16px]">bolt</span>
-              <span>Intelligent Ingestion</span>
+            <span className="font-semibold text-on-surface">
+              Ingest Meeting
             </span>
           </div>
           <h1 className="font-headline-lg text-headline-lg text-on-surface font-bold tracking-tight">
             Capture &amp; Ingest Meeting
           </h1>
           <p className="font-body-md text-body-md text-on-surface-variant max-w-2xl">
-            Feed your live meeting audio, binary recordings, or raw transcripts to automatically extract structured action items and push tickets to your trackers.
+            Upload meeting audio or paste transcripts to extract structured action items and export to Jira or Trello.
           </p>
-        </div>
-
-        {/* Quick Pipeline Status Badge */}
-        <div className="flex items-center gap-space-sm bg-surface-container-lowest px-space-md py-space-xs rounded-lg shadow-sm border border-outline-variant/30 shrink-0">
-          <div className="w-2.5 h-2.5 rounded-full bg-primary animate-pulse" />
-          <div className="flex flex-col">
-            <span className="font-label-sm text-label-sm text-secondary font-medium">Model Ready</span>
-            <span className="font-label-md text-label-md text-on-surface font-semibold">Whisper v3 + Claude 3.5</span>
-          </div>
         </div>
       </div>
 
@@ -375,20 +342,9 @@ Marcus Vance: I'll provision the replica cluster in us-east-2 and configure Redi
           {activeMode === 'paste' && (
             <div className="flex flex-col gap-space-md animate-fadeIn">
               <div className="flex items-center justify-between flex-wrap gap-2">
-                <label htmlFor="transcript-input" className="font-label-md text-label-md font-semibold text-on-surface flex items-center gap-1.5">
-                  <span>Paste formatted or raw meeting transcript notes</span>
-                  <span className="w-1.5 h-1.5 rounded-full bg-primary" />
+                <label htmlFor="transcript-input" className="font-label-md text-label-md font-semibold text-on-surface">
+                  Meeting transcript notes
                 </label>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => handleLoadSample('standard')}
-                    className="text-primary hover:text-primary-container font-label-md text-label-md font-medium flex items-center gap-1 transition-colors cursor-pointer"
-                  >
-                    <span className="material-symbols-outlined text-[15px]">auto_fix_high</span>
-                    <span>Fill with sample transcript</span>
-                  </button>
-                </div>
               </div>
 
               {/* Textarea Section */}
@@ -398,22 +354,14 @@ Marcus Vance: I'll provision the replica cluster in us-east-2 and configure Redi
                   rows={9}
                   value={transcript}
                   onChange={(e) => setTranscript(e.target.value)}
-                  placeholder="e.g. Alex: Let's ship the webhook retry logic by Friday EOD. Sarah can you verify the payload schemas?&#10;Sarah: Sure, I'll review API contracts today and notify Marcus once staging passes.&#10;Marcus: Sounds solid. I'll deploy the schema updates before noon tomorrow..."
+                  placeholder="Paste transcript text here..."
                   className="w-full p-space-md bg-surface text-on-surface font-body-md text-body-md placeholder:text-secondary/60 resize-none outline-none leading-relaxed"
                 />
 
                 {/* Bottom utility / counter strip */}
                 <div className="flex items-center justify-between px-space-md py-2 bg-surface-container-lowest/80 border-t border-surface-container/60 flex-wrap gap-2">
                   <div className="flex items-center gap-space-sm text-secondary font-label-sm text-label-sm">
-                    <span className="flex items-center gap-1">
-                      <span className="material-symbols-outlined text-[14px]">translate</span>
-                      Auto-detect (English, Spanish, German, +34)
-                    </span>
-                    <span className="text-outline-variant">•</span>
-                    <span className="flex items-center gap-1 text-on-surface-variant font-medium">
-                      <span className="material-symbols-outlined text-[14px]">shield</span>
-                      Zero-data retention verified
-                    </span>
+                    <span>Plain text or exported VTT/SRT format</span>
                   </div>
                   <div className="flex items-center gap-space-sm">
                     {transcript && (
@@ -509,34 +457,7 @@ Marcus Vance: I'll provision the replica cluster in us-east-2 and configure Redi
                 </div>
               )}
 
-              {/* Sample benchmark quick loader */}
-              <div className="flex items-center justify-between p-space-sm bg-surface rounded-lg border border-outline-variant/30 flex-wrap gap-2">
-                <span className="font-label-sm text-label-sm text-secondary">Quick test benchmarks:</span>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setUploadedFile({ name: 'q3-enterprise-sync.vtt', size: '1.4 MB', type: 'text/vtt' });
-                      setTranscript(sampleTranscripts.vtt);
-                      if (!meetingTitle) setMeetingTitle('Q3 Enterprise Architecture Sync');
-                    }}
-                    className="px-2.5 py-1 rounded bg-surface-container hover:bg-surface-container-high text-primary font-label-sm text-label-sm transition-colors cursor-pointer"
-                  >
-                    Load Sample .VTT
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setUploadedFile({ name: 'billing-engine-retro.txt', size: '2.1 MB', type: 'text/plain' });
-                      setTranscript(sampleTranscripts.standard);
-                      if (!meetingTitle) setMeetingTitle('Billing Engine v2.4 Rollout Sync');
-                    }}
-                    className="px-2.5 py-1 rounded bg-surface-container hover:bg-surface-container-high text-secondary font-label-sm text-label-sm transition-colors cursor-pointer"
-                  >
-                    Load Sample .TXT
-                  </button>
-                </div>
-              </div>
+              {/* End of upload panel */}
             </div>
           )}
 
@@ -587,7 +508,7 @@ Marcus Vance: I'll provision the replica cluster in us-east-2 and configure Redi
                 <button
                   type="button"
                   onClick={handleToggleRecord}
-                  className={`px-6 py-3 rounded-full font-headline-sm text-headline-sm font-semibold transition-all flex items-center gap-2 shadow-md cursor-pointer active:scale-95 ${
+                  className={`px-6 py-2.5 rounded-md font-label-md text-label-md font-semibold transition-all flex items-center gap-2 shadow-sm cursor-pointer active:scale-95 ${
                     isRecording
                       ? 'bg-error text-on-error hover:bg-error-container'
                       : 'bg-primary text-on-primary hover:bg-primary-container'
@@ -654,11 +575,8 @@ Marcus Vance: I'll provision the replica cluster in us-east-2 and configure Redi
                   onChange={(e) => setDestination(e.target.value)}
                   className="w-full h-[38px] pl-10 pr-9 bg-surface-container-lowest text-on-surface font-body-sm text-body-sm rounded-lg border border-outline-variant/40 focus:border-primary focus:ring-1 focus:ring-primary outline-none transition-all appearance-none cursor-pointer"
                 >
-                  <option value="jira">Jira — Core Eng (PROJ-ACME)</option>
-                  <option value="linear">Linear — Engineering / Cycle 18</option>
-                  <option value="github">GitHub Issues — acme/infrastructure</option>
-                  <option value="notion">Notion — Product Decisions &amp; Tasks</option>
-                  <option value="slack">Slack — #proj-executive-briefing</option>
+                  <option value="jira">Atlassian Jira</option>
+                  <option value="trello">Trello Board</option>
                 </select>
                 <span className="material-symbols-outlined absolute right-2.5 text-secondary pointer-events-none text-[18px]">
                   expand_more
@@ -710,167 +628,20 @@ Marcus Vance: I'll provision the replica cluster in us-east-2 and configure Redi
             </div>
           )}
 
-          {/* Large Full-width Primary CTA Button */}
+          {/* Primary CTA Button */}
           <button
             type="button"
             onClick={handleGenerate}
             disabled={isProcessing || !hasContent}
-            className={`w-full h-12 bg-primary hover:bg-primary-container text-on-primary font-headline-sm text-headline-sm font-medium rounded-lg shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2 group cursor-pointer active:scale-[0.99] ${
+            className={`w-full h-11 bg-primary hover:bg-primary-container text-on-primary font-label-md text-label-md font-semibold rounded-lg shadow-sm transition-all flex items-center justify-center gap-2 cursor-pointer ${
               isProcessing || !hasContent ? 'opacity-50 cursor-not-allowed' : ''
             }`}
           >
-            <span className="material-symbols-outlined text-[20px] transition-transform group-hover:rotate-12">
-              auto_awesome
-            </span>
-            <span>{isProcessing ? 'Synthesizing Action Items...' : 'Generate Action Items (~15s)'}</span>
-            <span className="material-symbols-outlined text-[18px] opacity-80 group-hover:translate-x-1 transition-transform">
+            <span>{isProcessing ? 'Extracting Action Items...' : 'Extract Action Items'}</span>
+            <span className="material-symbols-outlined text-[18px]">
               arrow_forward
             </span>
           </button>
-        </div>
-      </div>
-
-      {/* Supplementary Informational Grid / Context cards */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-space-md">
-        {/* Card 1 */}
-        <div className="bg-surface-container-lowest p-space-md rounded-lg border border-outline-variant/30 flex items-start gap-space-sm shadow-sm">
-          <div className="w-8 h-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
-            <span className="material-symbols-outlined text-[18px]">verified_user</span>
-          </div>
-          <div className="flex flex-col">
-            <span className="font-label-md text-label-md font-semibold text-on-surface">SOC2 Compliant Parsing</span>
-            <span className="font-body-sm text-body-sm text-secondary">
-              Audio &amp; notes are decrypted in memory and expunged post extraction.
-            </span>
-          </div>
-        </div>
-
-        {/* Card 2 */}
-        <div className="bg-surface-container-lowest p-space-md rounded-lg border border-outline-variant/30 flex items-start gap-space-sm shadow-sm">
-          <div className="w-8 h-8 rounded-lg bg-secondary-container text-on-secondary-fixed flex items-center justify-center shrink-0">
-            <span className="material-symbols-outlined text-[18px]">sync_alt</span>
-          </div>
-          <div className="flex flex-col">
-            <span className="font-label-md text-label-md font-semibold text-on-surface">Bilateral Sync</span>
-            <span className="font-body-sm text-body-sm text-secondary">
-              Issues map sprint milestones, parent epics, and auto-tag attendees.
-            </span>
-          </div>
-        </div>
-
-        {/* Card 3 */}
-        <div className="bg-surface-container-lowest p-space-md rounded-lg border border-outline-variant/30 flex items-start gap-space-sm shadow-sm">
-          <div className="w-8 h-8 rounded-lg bg-primary-fixed text-on-primary-fixed-variant flex items-center justify-center shrink-0">
-            <span className="material-symbols-outlined text-[18px]">insights</span>
-          </div>
-          <div className="flex flex-col">
-            <span className="font-label-md text-label-md font-semibold text-on-surface">Decision Log Created</span>
-            <span className="font-body-sm text-body-sm text-secondary">
-              Extracts executive rationale alongside tactical team deliverables.
-            </span>
-          </div>
-        </div>
-      </div>
-
-      {/* Recent Session Ingest History Preview */}
-      <div className="bg-surface-container-lowest rounded-xl border border-outline-variant/30 p-space-lg shadow-sm flex flex-col gap-space-md">
-        <div className="flex items-center justify-between border-b border-surface-container pb-space-sm">
-          <div className="flex items-center gap-space-sm">
-            <span className="material-symbols-outlined text-secondary text-[20px]">history</span>
-            <h2 className="font-headline-sm text-headline-sm text-on-surface font-semibold">
-              Recent Meeting Extractions
-            </h2>
-          </div>
-          <button
-            type="button"
-            onClick={onBackToDashboard}
-            className="font-label-md text-label-md text-primary hover:underline font-medium cursor-pointer"
-          >
-            View all transcripts
-          </button>
-        </div>
-
-        <div className="divide-y divide-surface-container">
-          {/* Item 1 */}
-          <div className="py-space-sm flex flex-col sm:flex-row sm:items-center justify-between gap-space-sm hover:bg-surface-container-low px-2 rounded-lg transition-colors">
-            <div className="flex items-center gap-space-sm">
-              <span className="w-2 h-2 rounded-full bg-emerald-500" />
-              <div className="flex flex-col">
-                <span className="font-label-md text-label-md font-semibold text-on-surface">
-                  Q3 Architecture Review &amp; Database Migration
-                </span>
-                <span className="font-body-sm text-body-sm text-secondary">
-                  Yesterday, 4:30 PM • 48 min • 8 Jira tickets generated
-                </span>
-              </div>
-            </div>
-            <div className="flex items-center gap-space-md">
-              <span className="px-2 py-0.5 rounded bg-surface-container text-secondary font-label-sm text-label-sm font-medium">
-                Jira: CORE-842..850
-              </span>
-              <button
-                type="button"
-                onClick={onBackToDashboard}
-                className="text-secondary hover:text-on-surface text-[18px] material-symbols-outlined cursor-pointer"
-              >
-                chevron_right
-              </button>
-            </div>
-          </div>
-
-          {/* Item 2 */}
-          <div className="py-space-sm flex flex-col sm:flex-row sm:items-center justify-between gap-space-sm hover:bg-surface-container-low px-2 rounded-lg transition-colors">
-            <div className="flex items-center gap-space-sm">
-              <span className="w-2 h-2 rounded-full bg-emerald-500" />
-              <div className="flex flex-col">
-                <span className="font-label-md text-label-md font-semibold text-on-surface">
-                  Design System Alignment - Mobile Navigation
-                </span>
-                <span className="font-body-sm text-body-sm text-secondary">
-                  May 24, 11:00 AM • 22 min • 4 Linear tasks pushed
-                </span>
-              </div>
-            </div>
-            <div className="flex items-center gap-space-md">
-              <span className="px-2 py-0.5 rounded bg-surface-container text-secondary font-label-sm text-label-sm font-medium">
-                Linear: ENG-194
-              </span>
-              <button
-                type="button"
-                onClick={onBackToDashboard}
-                className="text-secondary hover:text-on-surface text-[18px] material-symbols-outlined cursor-pointer"
-              >
-                chevron_right
-              </button>
-            </div>
-          </div>
-
-          {/* Item 3 */}
-          <div className="py-space-sm flex flex-col sm:flex-row sm:items-center justify-between gap-space-sm hover:bg-surface-container-low px-2 rounded-lg transition-colors">
-            <div className="flex items-center gap-space-sm">
-              <span className="w-2 h-2 rounded-full bg-emerald-500" />
-              <div className="flex flex-col">
-                <span className="font-label-md text-label-md font-semibold text-on-surface">
-                  Weekly Executive Operations Sync
-                </span>
-                <span className="font-body-sm text-body-sm text-secondary">
-                  May 23, 9:00 AM • 55 min • 11 Jira tickets + Decision Brief
-                </span>
-              </div>
-            </div>
-            <div className="flex items-center gap-space-md">
-              <span className="px-2 py-0.5 rounded bg-surface-container text-secondary font-label-sm text-label-sm font-medium">
-                Jira: EXEC-209
-              </span>
-              <button
-                type="button"
-                onClick={onBackToDashboard}
-                className="text-secondary hover:text-on-surface text-[18px] material-symbols-outlined cursor-pointer"
-              >
-                chevron_right
-              </button>
-            </div>
-          </div>
         </div>
       </div>
     </div>

@@ -9,20 +9,9 @@ export const AuthCallout: React.FC = () => {
           href="#signup"
           className="text-primary font-semibold hover:underline decoration-primary transition-colors"
         >
-          Create enterprise space
+          Create account
         </a>
       </p>
-
-      {/* Security / Compliance Micro-Badge */}
-      <div className="flex items-center gap-1.5 text-secondary/80 font-label-sm text-[11px] pt-1">
-        <span
-          className="material-symbols-outlined text-[14px] text-primary"
-          style={{ fontVariationSettings: "'FILL' 1" }}
-        >
-          verified_user
-        </span>
-        <span>Protected by AES-256 • SOC2 &amp; HIPAA compliant</span>
-      </div>
     </div>
   );
 };

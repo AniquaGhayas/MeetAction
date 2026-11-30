@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 
 interface LoginFormProps {
-  onSubmit?: (credentials: { email: string; password: string; rememberDevice: boolean }) => void;
+  onSubmit?: (credentials: { email: string; password: string; rememberDevice: boolean }) => Promise<void> | void;
 }
 
 export const LoginForm: React.FC<LoginFormProps> = ({ onSubmit }) => {
@@ -9,31 +9,26 @@ export const LoginForm: React.FC<LoginFormProps> = ({ onSubmit }) => {
   const [password, setPassword] = useState('');
   const [rememberDevice, setRememberDevice] = useState(true);
   const [showPassword, setShowPassword] = useState(false);
-  const [status, setStatus] = useState<'idle' | 'authenticating' | 'connecting'>('idle');
+  const [status, setStatus] = useState<'idle' | 'authenticating'>('idle');
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (status !== 'idle') return;
 
     setStatus('authenticating');
-    if (onSubmit) {
-      onSubmit({ email, password, rememberDevice });
+    try {
+      if (onSubmit) {
+        await onSubmit({ email, password, rememberDevice });
+      }
+    } finally {
+      setStatus('idle');
     }
-
-    setTimeout(() => {
-      setStatus('connecting');
-      setTimeout(() => {
-        setStatus('idle');
-      }, 1000);
-    }, 800);
   };
 
   const getButtonText = () => {
     switch (status) {
       case 'authenticating':
-        return 'Authenticating...';
-      case 'connecting':
-        return 'Connecting Workspace...';
+        return 'Signing in...';
       default:
         return 'Sign In to Workspace';
     }
@@ -61,7 +56,7 @@ export const LoginForm: React.FC<LoginFormProps> = ({ onSubmit }) => {
             required
             value={email}
             onChange={(e) => setEmail(e.target.value)}
-            placeholder="alex.vance@company.com"
+            placeholder="name@company.com"
             className="w-full h-[40px] pl-9 pr-3 rounded-lg bg-surface-container-low text-on-surface placeholder:text-secondary/60 font-body-md text-body-md transition-all outline-none focus:bg-surface-container-lowest focus:shadow-md"
           />
         </div>

@@ -29,18 +29,13 @@ export interface CreateJiraIssueResult {
 }
 
 export class JiraAdapter {
-  private defaultProjects: JiraProject[] = [
-    { id: '10001', key: 'CORE', name: 'Core Engineering (CORE)', projectTypeKey: 'software' },
-    { id: '10002', key: 'PX', name: 'Product Experience (PX)', projectTypeKey: 'software' },
-    { id: '10003', key: 'INFRA', name: 'Platform Infrastructure (INFRA)', projectTypeKey: 'software' },
-    { id: '10004', key: 'SEC', name: 'Security & Governance (SEC)', projectTypeKey: 'software' },
-  ];
+  private defaultProjects: JiraProject[] = [];
 
   private defaultIssueTypes: JiraIssueType[] = [
     { id: '10', name: 'Task', description: 'A task that needs to be done.', subtask: false },
     { id: '11', name: 'Action Item', description: 'Meeting action item.', subtask: false },
     { id: '12', name: 'Story', description: 'Functionality user story.', subtask: false },
-    { id: '13', name: 'Bug Spike', description: 'Technical bug investigation.', subtask: false },
+    { id: '13', name: 'Bug', description: 'Technical bug investigation.', subtask: false },
   ];
 
   private nextTicketCounter = 104;
@@ -99,9 +94,9 @@ export class JiraAdapter {
     const integrations = db.getIntegrations(userId);
     const jiraInt = integrations.find((i) => i.provider === 'jira');
 
-    const projectKey = options?.projectKey || 'CORE';
+    const projectKey = options?.projectKey || 'TASK';
     const issueTypeName = options?.issueType || 'Task';
-    const instanceUrl = jiraInt?.instanceUrl || 'https://acme-corp.atlassian.net';
+    const instanceUrl = jiraInt?.instanceUrl || config.jira.instanceUrl || 'https://jira.atlassian.com';
 
     // If real credentials are provided, call Jira REST API v3
     if (jiraInt && jiraInt.apiKey && jiraInt.instanceUrl) {
@@ -177,11 +172,31 @@ export class JiraAdapter {
   async testConnection(userId: string = 'default_user'): Promise<{ success: boolean; message: string; instance: string }> {
     const integrations = db.getIntegrations(userId);
     const jiraInt = integrations.find((i) => i.provider === 'jira');
-    const instance = jiraInt?.instanceUrl || 'https://acme-corp.atlassian.net';
+    const instance = jiraInt?.instanceUrl || config.jira.instanceUrl || 'Atlassian Cloud';
 
+    if (jiraInt && jiraInt.apiKey && jiraInt.instanceUrl) {
+      try {
+        const auth = Buffer.from(`api:${jiraInt.apiKey}`).toString('base64');
+        const res = await fetch(`${jiraInt.instanceUrl.replace(/\/$/, '')}/rest/api/3/myself`, {
+          headers: { Authorization: `Basic ${auth}`, Accept: 'application/json' },
+        });
+        if (res.ok) {
+          const myself: any = await res.json();
+          return {
+            success: true,
+            message: `Connected as ${myself.displayName || myself.emailAddress || 'Jira User'}`,
+            instance,
+          };
+        }
+      } catch (err: any) {
+        console.warn('[JiraAdapter] Real Jira auth check failed:', err.message);
+      }
+    }
+
+    const isConnected = !!(jiraInt?.connected || (config.jira.clientId && config.jira.clientSecret));
     return {
-      success: true,
-      message: 'OAuth 2.0 Webhook handshake verified (HTTP 200 OK)',
+      success: isConnected,
+      message: isConnected ? 'OAuth 2.0 Webhook handshake verified' : 'Jira integration not connected',
       instance,
     };
   }

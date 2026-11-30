@@ -1,7 +1,7 @@
 import { db } from '../db';
 import { transcribeAudio } from '../services/speechToText';
 import { extractActionItems } from '../services/llmExtraction';
-import { getAudioFilePath } from '../services/storage';
+import { getAudioFilePath, uploadToS3 } from '../services/storage';
 
 export interface ProcessingJob {
   meetingId: string;
@@ -60,6 +60,18 @@ class ProcessingQueue {
 
       const audioFileName = meeting.audioFileUrl ? meeting.audioFileUrl.split('/').pop() || '' : '';
       const audioPath = getAudioFilePath(audioFileName);
+
+      // Asynchronously backup audio to S3 if configured
+      if (audioFileName) {
+        uploadToS3(audioFileName)
+          .then((s3Url) => {
+            if (s3Url) {
+              console.log(`[Queue] Audio successfully backed up to S3: ${s3Url}`);
+              db.updateMeeting(meeting.id, { audioFileUrl: s3Url });
+            }
+          })
+          .catch((err) => console.warn('[Queue] S3 upload skipped/failed:', err.message));
+      }
 
       const sttResult = await transcribeAudio(audioPath, meeting.id, {
         meetingTitle: meeting.title,

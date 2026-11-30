@@ -4,6 +4,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { db } from '../db';
 import { processingQueue } from '../queues/processingQueue';
 import { getAudioFileUrl } from '../services/storage';
+import { parseDocumentText } from '../utils/documentParser';
 import { Meeting, SourceType } from '../types';
 
 export const meetingController = {
@@ -12,6 +13,7 @@ export const meetingController = {
     try {
       const title = req.body.title || 'Untitled Meeting';
       const destination = req.body.destination || 'jira';
+      const userId = (req as any).user?.id || req.body.userId || 'default_user';
       const file = req.file;
 
       let sourceType: SourceType = 'text';
@@ -29,11 +31,7 @@ export const meetingController = {
           audioFileUrl = getAudioFileUrl(file.filename);
         } else {
           sourceType = 'file';
-          try {
-            rawTranscript = fs.readFileSync(file.path, 'utf-8');
-          } catch (e) {
-            console.warn('Could not read uploaded text file directly:', e);
-          }
+          rawTranscript = await parseDocumentText(file.path, file.originalname);
         }
       }
 
@@ -42,14 +40,14 @@ export const meetingController = {
 
       const newMeeting: Meeting = {
         id: meetingId,
-        userId: 'default_user',
+        userId,
         title: title.trim(),
         sourceType,
         rawTranscript,
         audioFileUrl,
         status: 'queued',
         destination,
-        duration: sourceType === 'audio' ? '12 min' : '25 min',
+        duration: sourceType === 'audio' ? 'Audio' : 'Document',
         createdAt: now,
         updatedAt: now,
         actionItemsCount: 0,
