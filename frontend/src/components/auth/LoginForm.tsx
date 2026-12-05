@@ -27,6 +27,8 @@ export const LoginForm: React.FC<LoginFormProps> = ({ mode = 'login', onSubmit }
     }
   };
 
+  const error = localError || externalError;
+
   const getButtonText = () => {
     if (status === 'authenticating') {
       return mode === 'register' ? 'Creating account...' : 'Signing in...';
@@ -67,7 +69,7 @@ export const LoginForm: React.FC<LoginFormProps> = ({ mode = 'login', onSubmit }
           className="font-label-md text-label-md text-on-surface font-medium flex items-center justify-between"
         >
           <span>Work Email</span>
-          <span className="text-secondary text-[11px]">Domain SSO enabled</span>
+          <span className="text-secondary text-[11px]">Secure &amp; encrypted</span>
         </label>
         <div className="relative flex items-center">
           <span className="material-symbols-outlined absolute left-3 text-secondary text-[18px] pointer-events-none select-none">
@@ -92,12 +94,14 @@ export const LoginForm: React.FC<LoginFormProps> = ({ mode = 'login', onSubmit }
           <label htmlFor="userPassword" className="font-label-md text-label-md text-on-surface font-medium">
             Password
           </label>
-          <a
-            href="#forgot-password"
-            className="font-label-md text-label-md text-primary hover:text-primary-container transition-colors"
-          >
-            Forgot password?
-          </a>
+          {!isRegister && (
+            <a
+              href="#forgot-password"
+              className="font-label-md text-label-md text-primary hover:text-primary-container transition-colors"
+            >
+              Forgot password?
+            </a>
+          )}
         </div>
         <div className="relative flex items-center">
           <span className="material-symbols-outlined absolute left-3 text-secondary text-[18px] pointer-events-none select-none">
@@ -108,6 +112,7 @@ export const LoginForm: React.FC<LoginFormProps> = ({ mode = 'login', onSubmit }
             name="password"
             type={showPassword ? 'text' : 'password'}
             required
+            minLength={6}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             placeholder="••••••••••••"
