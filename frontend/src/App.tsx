@@ -29,11 +29,6 @@ function App() {
   useEffect(() => {
     const handleHash = () => {
       const hash = window.location.hash.toLowerCase();
-      if (!api.isAuthenticated()) {
-        setScreen('login');
-        return;
-      }
-
       if (hash === '#login') {
         setScreen('login');
       } else if (
