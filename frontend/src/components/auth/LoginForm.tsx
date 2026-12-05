@@ -1,11 +1,12 @@
 import React, { useState } from 'react';
 
 interface LoginFormProps {
-  onSubmit?: (credentials: { email: string; password: string; rememberDevice: boolean }) => Promise<void> | void;
+  mode?: 'login' | 'register';
+  onSubmit?: (credentials: { email: string; password: string; name?: string; rememberDevice: boolean }) => Promise<void> | void;
 }
 
-export const LoginForm: React.FC<LoginFormProps> = ({ onSubmit, errorMessage: externalError }) => {
-  const [isRegister, setIsRegister] = useState(false);
+export const LoginForm: React.FC<LoginFormProps> = ({ mode = 'login', onSubmit }) => {
+  const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [rememberDevice, setRememberDevice] = useState(true);
@@ -19,7 +20,7 @@ export const LoginForm: React.FC<LoginFormProps> = ({ onSubmit, errorMessage: ex
     setStatus('authenticating');
     try {
       if (onSubmit) {
-        await onSubmit({ email, password, rememberDevice });
+        await onSubmit({ email, password, name: mode === 'register' ? name : undefined, rememberDevice });
       }
     } finally {
       setStatus('idle');
@@ -29,53 +30,38 @@ export const LoginForm: React.FC<LoginFormProps> = ({ onSubmit, errorMessage: ex
   const error = localError || externalError;
 
   const getButtonText = () => {
-    switch (status) {
-      case 'authenticating':
-        return 'Signing in...';
-      default:
-        return 'Sign In to Workspace';
+    if (status === 'authenticating') {
+      return mode === 'register' ? 'Creating account...' : 'Signing in...';
     }
-    return isRegister ? 'Create Workspace Account' : 'Sign In to Workspace';
+    return mode === 'register' ? 'Create Workspace Account' : 'Sign In to Workspace';
   };
 
   return (
     <form className="flex flex-col gap-4" onSubmit={handleSubmit}>
-      {/* Error Feedback Banner */}
-      {error && (
-        <div className="p-3 rounded-lg bg-error-container/20 border border-error/40 text-error text-body-sm flex items-start gap-2 animate-fadeIn">
-          <span className="material-symbols-outlined text-[18px] shrink-0 mt-0.5">error</span>
-          <span>{error}</span>
+      {mode === 'register' && (
+        <div className="flex flex-col gap-1.5">
+          <label
+            htmlFor="fullName"
+            className="font-label-md text-label-md text-on-surface font-medium"
+          >
+            Full Name
+          </label>
+          <div className="relative flex items-center">
+            <span className="material-symbols-outlined absolute left-3 text-secondary text-[18px] pointer-events-none select-none">
+              person
+            </span>
+            <input
+              id="fullName"
+              name="name"
+              type="text"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="Alex Mercer"
+              className="w-full h-[40px] pl-9 pr-3 rounded-lg bg-surface-container-low text-on-surface placeholder:text-secondary/60 font-body-md text-body-md transition-all outline-none focus:bg-surface-container-lowest focus:shadow-md"
+            />
+          </div>
         </div>
       )}
-
-      {/* Mode Switch (Sign In vs Register) */}
-      <div className="flex items-center justify-center p-1 rounded-lg bg-surface-container-low border border-surface-variant/40 text-label-sm">
-        <button
-          type="button"
-          onClick={() => {
-            setIsRegister(false);
-            setLocalError(null);
-          }}
-          className={`flex-1 py-1.5 rounded-md font-medium transition-all ${
-            !isRegister ? 'bg-surface-container-lowest text-primary shadow-xs' : 'text-secondary hover:text-on-surface'
-          }`}
-        >
-          Sign In
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            setIsRegister(true);
-            setLocalError(null);
-          }}
-          className={`flex-1 py-1.5 rounded-md font-medium transition-all ${
-            isRegister ? 'bg-surface-container-lowest text-primary shadow-xs' : 'text-secondary hover:text-on-surface'
-          }`}
-        >
-          Create Account
-        </button>
-      </div>
-
       {/* Work Email Field */}
       <div className="flex flex-col gap-1.5">
         <label

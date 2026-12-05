@@ -10,10 +10,10 @@ datasource db {
 model User {
   id           String        @id @default(uuid())
   email        String        @unique
-  passwordHash String?
-  oauthId      String?
-  createdAt    DateTime      @default(now())
-  updatedAt    DateTime      @updatedAt
+  name         String?
+  passwordHash String        @map("password_hash")
+  oauthId      String?       @map("oauth_id")
+  createdAt    DateTime      @default(now()) @map("created_at")
 
   integrations Integration[]
   meetings     Meeting[]
@@ -22,54 +22,80 @@ model User {
 }
 
 model Integration {
-  id           String   @id @default(uuid())
-  userId       String
-  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  provider     String   // "jira" | "trello"
-  accessToken  String   // encrypted AES-256
-  refreshToken String?  // encrypted AES-256
-  instanceUrl  String?
-  apiKey       String?
-  connectedAt  DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  id           String    @id @default(uuid())
+  userId       String    @map("user_id")
+  provider     String    // "jira" | "trello"
+  connected    Boolean   @default(false)
+  accessToken  String?   @map("access_token")
+  refreshToken String?   @map("refresh_token")
+  instanceUrl  String?   @map("instance_url")
+  apiKey       String?   @map("api_key")
+  connectedAt  DateTime? @map("connected_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([userId, provider])
   @@map("integrations")
 }
 
 model Meeting {
-  id            String       @id @default(uuid())
-  userId        String
-  user          User         @relation(fields: [userId], references: [id], onDelete: Cascade)
-  title         String
-  sourceType    String       // "text" | "file" | "audio"
-  rawTranscript String?      @db.Text
-  audioFileUrl  String?
-  status        String       @default("processing") // "processing" | "ready_for_review" | "completed" | "failed"
-  createdAt     DateTime     @default(now())
-  updatedAt     DateTime     @updatedAt
+  id               String           @id @default(uuid())
+  userId           String           @map("user_id")
+  title            String
+  sourceType       String           @map("source_type") // "text" | "file" | "audio"
+  rawTranscript    String           @default("") @map("raw_transcript")
+  audioFileUrl     String?          @map("audio_file_url")
+  status           String           @default("queued")
+  destination      String?
+  duration         String?
+  tickets          String[]         @default([])
+  actionItemsCount Int              @default(0) @map("action_items_count")
+  createdAt        DateTime         @default(now()) @map("created_at")
+  updatedAt        DateTime         @updatedAt @map("updated_at")
 
-  actionItems   ActionItem[]
+  user            User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  actionItems     ActionItem[]
+  transcriptTurns TranscriptTurn[]
 
   @@map("meetings")
 }
 
 model ActionItem {
-  id                 String    @id @default(uuid())
-  meetingId          String
-  meeting            Meeting   @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  id                 String   @id @default(uuid())
+  meetingId          String   @map("meeting_id")
   description        String
-  assigneeRaw        String?
-  assigneeResolvedId String?
-  dueDate            DateTime?
-  sourceSnippet      String?   @db.Text
-  status             String    @default("pending") // "pending" | "approved" | "excluded" | "pushed"
-  pushedTo           String?   // "jira" | "trello"
-  externalId         String?
-  externalUrl        String?
-  createdAt          DateTime  @default(now())
-  updatedAt          DateTime  @updatedAt
+  assigneeRaw        String?  @map("assignee_raw")
+  assigneeResolvedId String?  @map("assignee_resolved_id")
+  assigneeJson       Json?    @map("assignee_json")
+  dueDate            String   @default("") @map("due_date")
+  sourceSnippet      String?  @map("source_snippet")
+  timestamp          String?
+  status             String   @default("pending") // "pending" | "approved" | "excluded" | "pushed"
+  included           Boolean  @default(true)
+  excluded           Boolean  @default(false)
+  confidence         Int      @default(85)
+  destinationJson    Json?    @map("destination_json")
+  pushedTo           String?  @map("pushed_to") // "jira" | "trello" | null
+  externalId         String?  @map("external_id")
+  externalUrl        String?  @map("external_url")
+  createdAt          DateTime @default(now()) @map("created_at")
+  updatedAt          DateTime @updatedAt @map("updated_at")
+
+  meeting Meeting @relation(fields: [meetingId], references: [id], onDelete: Cascade)
 
   @@map("action_items")
 }
 
+model TranscriptTurn {
+  id               Int     @id @default(autoincrement())
+  turnIndex        Int     @map("turn_index")
+  meetingId        String  @map("meeting_id")
+  speakerJson      Json    @map("speaker_json")
+  timestamp        String
+  text             String
+  actionItemJson   Json?   @map("action_item_json")
+
+  meeting Meeting @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+
+  @@map("transcript_turns")
+}

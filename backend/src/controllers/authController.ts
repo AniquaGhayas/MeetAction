@@ -14,13 +14,20 @@ export const authController = {
       }
 
       const cleanEmail = email.trim().toLowerCase();
-      const existing = db.getUserByEmail(cleanEmail);
+      const existing = await db.getUserByEmail(cleanEmail);
       if (existing) {
         return res.status(409).json({ error: 'An account with this email already exists.' });
       }
 
-      const user = db.saveUser({
-        id: `user-${uuidv4().slice(0, 8)}`,
+      // If default_user has not been claimed yet, upgrade it so existing meetings & Jira/Trello keys stay linked
+      const defaultUser = await db.getUserById('default_user');
+      const targetUserId =
+        defaultUser && defaultUser.email === 'user@meetaction.local'
+          ? 'default_user'
+          : `user-${uuidv4().slice(0, 8)}`;
+
+      const user = await db.saveUser({
+        id: targetUserId,
         email: cleanEmail,
         name: name?.trim() || cleanEmail.split('@')[0],
         passwordHash: hashPassword(password),
@@ -52,11 +59,11 @@ export const authController = {
       }
 
       const cleanEmail = email.trim().toLowerCase();
-      let user = db.getUserByEmail(cleanEmail);
+      let user = await db.getUserByEmail(cleanEmail);
 
       // Support instant demo login for user@meetaction.local
       if (!user && cleanEmail === 'user@meetaction.local') {
-        user = db.saveUser({
+        user = await db.saveUser({
           id: 'default_user',
           email: 'user@meetaction.local',
           name: 'Workspace User',
@@ -89,7 +96,7 @@ export const authController = {
   async me(req: AuthRequest, res: Response) {
     try {
       const userId = req.user?.id || 'default_user';
-      const user = db.getUserById(userId);
+      const user = await db.getUserById(userId);
       if (!user) {
         return res.status(404).json({ error: 'User not found' });
       }

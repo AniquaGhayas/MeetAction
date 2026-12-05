@@ -34,6 +34,56 @@ export const CaptureIngestView: React.FC<CaptureIngestViewProps> = ({
   const [liveSttText, setLiveSttText] = useState('');
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
+  const stopPromiseRef = useRef<Promise<Blob | null> | null>(null);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const processorRef = useRef<ScriptProcessorNode | null>(null);
+  const micStreamRef = useRef<MediaStream | null>(null);
+  const pcmChunksRef = useRef<Float32Array[]>([]);
+  const sampleRateRef = useRef<number>(48000);
+
+  const encodeWavFromPcm = (chunks: Float32Array[], inputRate: number): Blob => {
+    const totalLength = chunks.reduce((sum, c) => sum + c.length, 0);
+    const merged = new Float32Array(totalLength);
+    let offset = 0;
+    for (const c of chunks) {
+      merged.set(c, offset);
+      offset += c.length;
+    }
+
+    // Downsample to 16kHz mono for fast, reliable STT
+    const targetRate = 16000;
+    const ratio = inputRate / targetRate;
+    const outLength = Math.max(1, Math.floor(merged.length / ratio));
+    const buffer = new ArrayBuffer(44 + outLength * 2);
+    const view = new DataView(buffer);
+
+    const writeStr = (pos: number, str: string) => {
+      for (let i = 0; i < str.length; i++) view.setUint8(pos + i, str.charCodeAt(i));
+    };
+
+    writeStr(0, 'RIFF');
+    view.setUint32(4, 36 + outLength * 2, true);
+    writeStr(8, 'WAVE');
+    writeStr(12, 'fmt ');
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true); // PCM
+    view.setUint16(22, 1, true); // mono
+    view.setUint32(24, targetRate, true);
+    view.setUint32(28, targetRate * 2, true);
+    view.setUint16(32, 2, true);
+    view.setUint16(34, 16, true);
+    writeStr(36, 'data');
+    view.setUint32(40, outLength * 2, true);
+
+    let idx = 44;
+    for (let i = 0; i < outLength; i++) {
+      const sample = Math.max(-1, Math.min(1, merged[Math.floor(i * ratio)] || 0));
+      view.setInt16(idx, sample < 0 ? sample * 0x8000 : sample * 0x7fff, true);
+      idx += 2;
+    }
+
+    return new Blob([buffer], { type: 'audio/wav' });
+  };
   const [audioLevels, setAudioLevels] = useState<number[]>([
     15, 30, 45, 60, 75, 40, 55, 70, 85, 60, 50, 65, 80, 92, 65, 45, 50, 35, 70, 60, 75, 90, 55, 65,
   ]);
@@ -75,16 +125,41 @@ export const CaptureIngestView: React.FC<CaptureIngestViewProps> = ({
     return `${hrs}:${mins}:${secs}`;
   };
 
+  const stopActiveRecording = async (): Promise<Blob | null> => {
+    if (processorRef.current && audioCtxRef.current) {
+      try {
+        processorRef.current.disconnect();
+        audioCtxRef.current.close().catch(() => {});
+      } catch {}
+      micStreamRef.current?.getTracks().forEach((t) => t.stop());
+      processorRef.current = null;
+      audioCtxRef.current = null;
+      micStreamRef.current = null;
+
+      if (pcmChunksRef.current.length > 0) {
+        const wavBlob = encodeWavFromPcm(pcmChunksRef.current, sampleRateRef.current);
+        setRecordedAudioBlob(wavBlob);
+        return wavBlob;
+      }
+    }
+
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+      try {
+        mediaRecorderRef.current.stop();
+        mediaRecorderRef.current.stream.getTracks().forEach((track) => track.stop());
+      } catch (e) {
+        console.warn('Error stopping media recorder:', e);
+      }
+      if (stopPromiseRef.current) {
+        return await stopPromiseRef.current;
+      }
+    }
+    return recordedAudioBlob;
+  };
+
   const handleToggleRecord = async () => {
     if (isRecording) {
-      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
-        try {
-          mediaRecorderRef.current.stop();
-          mediaRecorderRef.current.stream.getTracks().forEach((track) => track.stop());
-        } catch (e) {
-          console.warn('Error stopping media recorder:', e);
-        }
-      }
+      await stopActiveRecording();
       setIsRecording(false);
       if (!meetingTitle) {
         setMeetingTitle('Live Audio Session ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
@@ -92,30 +167,55 @@ export const CaptureIngestView: React.FC<CaptureIngestViewProps> = ({
     } else {
       setIsRecording(true);
       setRecordSeconds(0);
+      setRecordedAudioBlob(null);
       setLiveSttText('Microphone active. Capturing audio stream...');
       audioChunksRef.current = [];
+      pcmChunksRef.current = [];
 
       try {
         if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
           const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-          const mediaRecorder = new MediaRecorder(stream);
-          mediaRecorderRef.current = mediaRecorder;
+          micStreamRef.current = stream;
 
-          mediaRecorder.ondataavailable = (e) => {
-            if (e.data && e.data.size > 0) {
-              audioChunksRef.current.push(e.data);
-            }
-          };
+          const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+          if (AudioCtx) {
+            const ctx = new AudioCtx();
+            audioCtxRef.current = ctx;
+            sampleRateRef.current = ctx.sampleRate;
+            const source = ctx.createMediaStreamSource(stream);
+            const processor = ctx.createScriptProcessor(4096, 1, 1);
+            processorRef.current = processor;
 
-          mediaRecorder.onstop = () => {
-            const blob = new Blob(audioChunksRef.current, { type: 'audio/webm' });
-            setRecordedAudioBlob(blob);
-          };
+            processor.onaudioprocess = (e) => {
+              const input = e.inputBuffer.getChannelData(0);
+              pcmChunksRef.current.push(new Float32Array(input));
+            };
 
-          mediaRecorder.start(250);
+            source.connect(processor);
+            processor.connect(ctx.destination);
+          } else {
+            const mediaRecorder = new MediaRecorder(stream);
+            mediaRecorderRef.current = mediaRecorder;
+
+            mediaRecorder.ondataavailable = (e) => {
+              if (e.data && e.data.size > 0) {
+                audioChunksRef.current.push(e.data);
+              }
+            };
+
+            stopPromiseRef.current = new Promise<Blob | null>((resolve) => {
+              mediaRecorder.onstop = () => {
+                const blob = new Blob(audioChunksRef.current, { type: mediaRecorder.mimeType || 'audio/webm' });
+                setRecordedAudioBlob(blob);
+                resolve(blob);
+              };
+            });
+
+            mediaRecorder.start();
+          }
         }
       } catch (err) {
-        console.warn('Hardware microphone unavailable or permission denied, using simulated stream mode:', err);
+        console.warn('Hardware microphone unavailable or permission denied:', err);
       }
     }
   };
@@ -167,11 +267,17 @@ export const CaptureIngestView: React.FC<CaptureIngestViewProps> = ({
       let createdMeeting: ApiMeeting;
 
       if (activeMode === 'record') {
-        setProcessingStatus('Uploading audio recording (Phase 3 Step 8)...');
         let blobToUpload = recordedAudioBlob;
-        if (!blobToUpload) {
-          // Generate realistic audio blob fallback
-          blobToUpload = new Blob([new Uint8Array(2048)], { type: 'audio/webm' });
+        if (isRecording) {
+          blobToUpload = await stopActiveRecording();
+          setIsRecording(false);
+        } else if (!blobToUpload && stopPromiseRef.current) {
+          blobToUpload = await stopPromiseRef.current;
+        }
+
+        setProcessingStatus('Finalizing & uploading audio recording...');
+        if (!blobToUpload || blobToUpload.size === 0) {
+          throw new Error('No microphone audio was captured. Please record audio and try again.');
         }
         const res = await apiClient.createMeetingFromAudio(blobToUpload, finalTitle, destination);
         createdMeeting = res.meeting;
@@ -181,16 +287,13 @@ export const CaptureIngestView: React.FC<CaptureIngestViewProps> = ({
           selectedRawFile.type.startsWith('video/') ||
           selectedRawFile.name.match(/\.(mp3|wav|m4a|webm|ogg|flac|aac)$/i);
 
-        if (isAudio) {
-          setProcessingStatus('Uploading audio file to storage (Phase 3 Step 8)...');
-          const res = await apiClient.createMeetingFromAudio(selectedRawFile, finalTitle, destination);
-          createdMeeting = res.meeting;
-        } else {
-          setProcessingStatus('Uploading transcript file...');
-          const fileText = await selectedRawFile.text().catch(() => transcript);
-          const res = await apiClient.createMeetingFromText(finalTitle, fileText, destination);
-          createdMeeting = res.meeting;
-        }
+        setProcessingStatus(
+          isAudio
+            ? 'Uploading audio file to storage (Phase 3 Step 8)...'
+            : `Uploading & extracting text from ${selectedRawFile.name}...`
+        );
+        const res = await apiClient.createMeetingFromFile(selectedRawFile, finalTitle, destination);
+        createdMeeting = res.meeting;
       } else {
         // Paste mode
         const textToSend = transcript.trim();
@@ -208,6 +311,7 @@ export const CaptureIngestView: React.FC<CaptureIngestViewProps> = ({
       let attempts = 0;
       let finalCount = 0;
       let targetMeetingId = createdMeeting.id;
+      let pipelineFailed: string | null = null;
 
       while (attempts < 25) {
         await new Promise((r) => setTimeout(r, 650));
@@ -225,10 +329,17 @@ export const CaptureIngestView: React.FC<CaptureIngestViewProps> = ({
             finalCount = detail.items?.length || 0;
             setProcessingStatus(`Extraction complete! ${finalCount} tasks generated.`);
             break;
+          } else if (currentStatus === 'failed') {
+            pipelineFailed = 'Background processing failed for this meeting.';
+            break;
           }
         } catch (pollErr) {
           console.warn('Status poll attempt failed:', pollErr);
         }
+      }
+
+      if (pipelineFailed) {
+        throw new Error(pipelineFailed);
       }
 
       setIsProcessing(false);
@@ -401,7 +512,7 @@ export const CaptureIngestView: React.FC<CaptureIngestViewProps> = ({
                 type="file"
                 ref={fileInputRef}
                 onChange={handleFileInputChange}
-                accept=".mp3,.wav,.m4a,.webm,.txt,.vtt,.srt,.json"
+                accept=".mp3,.wav,.m4a,.webm,.txt,.vtt,.srt,.json,.docx,.doc,.pdf"
                 className="hidden"
               />
 
@@ -426,7 +537,7 @@ export const CaptureIngestView: React.FC<CaptureIngestViewProps> = ({
                   Click to browse or drag &amp; drop audio / transcript
                 </p>
                 <p className="font-body-sm text-body-sm text-secondary max-w-sm">
-                  Audio recordings (.mp3, .m4a, .wav, .webm) or plain text/vtt transcripts from Zoom, Google Meet, or Teams.
+                  Audio recordings (.mp3, .m4a, .wav, .webm) or transcript files (.txt, .vtt, .srt, .docx, .pdf) from Zoom, Google Meet, or Teams.
                 </p>
               </div>
 

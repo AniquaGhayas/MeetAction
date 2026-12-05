@@ -1,17 +1,28 @@
 import { useState, useEffect } from 'react';
 import { LoginPage } from './pages/LoginPage';
 import { DashboardPage } from './pages/DashboardPage';
-import { api } from './api/client';
+import { apiClient, authToken } from './api/client';
 
 type AppScreen = 'login' | 'dashboard';
 
 function App() {
   const [screen, setScreen] = useState<AppScreen>(() => {
-    if (!api.isAuthenticated()) {
-      return 'login';
+    const hash = window.location.hash;
+    const queryIdx = hash.indexOf('?');
+    if (queryIdx !== -1) {
+      const params = new URLSearchParams(hash.slice(queryIdx + 1));
+      const oauthToken = params.get('token');
+      if (oauthToken) {
+        authToken.set(oauthToken);
+        params.delete('token');
+        const cleanHash = hash.slice(0, queryIdx) + (params.toString() ? `?${params.toString()}` : '');
+        window.history.replaceState(null, '', cleanHash || '#dashboard');
+      }
     }
-    const hash = window.location.hash.toLowerCase();
-    if (hash === '#login') return 'login';
+
+    const lowerHash = window.location.hash.toLowerCase();
+    if (lowerHash === '#login') return 'login';
+    if (!authToken.get()) return 'login';
     return 'dashboard';
   });
 
@@ -44,7 +55,7 @@ function App() {
   };
 
   const handleSignOut = () => {
-    api.logout();
+    apiClient.logout();
     setScreen('login');
     window.location.hash = 'login';
   };

@@ -14,6 +14,7 @@ router.post('/jira/test', integrationController.testJira);
 
 // Trello endpoints (Step 12)
 router.get('/trello/boards', integrationController.getTrelloBoards);
+router.post('/trello/boards', integrationController.createTrelloBoard);
 router.get('/trello/lists', integrationController.getTrelloLists);
 router.post('/trello/test', integrationController.testTrello);
 

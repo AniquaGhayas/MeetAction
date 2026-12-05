@@ -79,7 +79,7 @@ async function runPhase5Verification() {
       updatedAt: now,
       actionItemsCount: 3,
     };
-    db.saveMeeting(testMeeting);
+    await db.saveMeeting(testMeeting);
 
     const item1: ActionItem = {
       id: `item-jira-${uuidv4().slice(0, 6)}`,
@@ -131,9 +131,9 @@ async function runPhase5Verification() {
       updatedAt: now,
     };
 
-    db.saveActionItem(item1);
-    db.saveActionItem(item2);
-    db.saveActionItem(item3);
+    await db.saveActionItem(item1);
+    await db.saveActionItem(item2);
+    await db.saveActionItem(item3);
 
     console.log(`Created test meeting ${meetingId} with 2 approved items (1 Jira, 1 Trello) and 1 excluded item.`);
 
@@ -165,13 +165,13 @@ async function runPhase5Verification() {
     });
 
     // 6. Confirm database state
-    const updatedMeeting = db.getMeeting(meetingId);
+    const updatedMeeting = await db.getMeeting(meetingId);
     console.log(`\nUpdated Meeting Status: ${updatedMeeting?.status}`);
     console.log(`Updated Meeting Tickets:`, updatedMeeting?.tickets);
 
-    const pushedItem1 = db.getActionItem(item1.id);
-    const pushedItem2 = db.getActionItem(item2.id);
-    const excludedItem3 = db.getActionItem(item3.id);
+    const pushedItem1 = await db.getActionItem(item1.id);
+    const pushedItem2 = await db.getActionItem(item2.id);
+    const excludedItem3 = await db.getActionItem(item3.id);
 
     console.log(`Item 1 status: ${pushedItem1?.status}, pushedTo: ${pushedItem1?.pushedTo}, key: ${pushedItem1?.externalId}`);
     console.log(`Item 2 status: ${pushedItem2?.status}, pushedTo: ${pushedItem2?.pushedTo}, key: ${pushedItem2?.externalId}`);
