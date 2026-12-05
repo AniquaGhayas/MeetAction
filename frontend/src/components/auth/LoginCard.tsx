@@ -5,14 +5,16 @@ import { LoginForm } from './LoginForm';
 import { AuthCallout } from './AuthCallout';
 
 interface LoginCardProps {
-  onGoogleSignIn?: () => void;
+  mode?: 'login' | 'register';
+  onToggleMode?: () => void;
   onAtlassianSignIn?: () => void;
-  onEmailSignIn?: (credentials: { email: string; password: string; rememberDevice: boolean }) => void;
+  onEmailSignIn?: (credentials: { email: string; password: string; name?: string; rememberDevice: boolean }) => Promise<void> | void;
   authError?: string | null;
 }
 
 export const LoginCard: React.FC<LoginCardProps> = ({
-  onGoogleSignIn,
+  mode = 'login',
+  onToggleMode,
   onAtlassianSignIn,
   onEmailSignIn,
   authError,
@@ -23,10 +25,7 @@ export const LoginCard: React.FC<LoginCardProps> = ({
       <BrandHeader />
 
       {/* Social Authentication */}
-      <SocialAuthButtons
-        onGoogleSignIn={onGoogleSignIn}
-        onAtlassianSignIn={onAtlassianSignIn}
-      />
+      <SocialAuthButtons onAtlassianSignIn={onAtlassianSignIn} />
 
       {/* Auth error */}
       {authError && (
@@ -35,11 +34,11 @@ export const LoginCard: React.FC<LoginCardProps> = ({
         </div>
       )}
 
-      {/* Email Login Form */}
-      <LoginForm onSubmit={onEmailSignIn} />
+      {/* Email Login / Registration Form */}
+      <LoginForm mode={mode} onSubmit={onEmailSignIn} />
 
-      {/* Callout / Compliance Badge */}
-      <AuthCallout />
+      {/* Callout / Mode Toggle */}
+      <AuthCallout mode={mode} onToggleMode={onToggleMode} />
     </div>
   );
 };

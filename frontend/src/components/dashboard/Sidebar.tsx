@@ -1,4 +1,5 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
+import { apiClient, authToken, type AuthUser } from '../../api/client';
 
 interface SidebarProps {
   currentTab?: string;
@@ -11,6 +12,32 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onTabChange,
   onSignOut,
 }) => {
+  const [user, setUser] = useState<AuthUser | null>(() => authToken.getUser());
+
+  useEffect(() => {
+    if (!authToken.get()) return;
+    let mounted = true;
+    apiClient
+      .getMe()
+      .then((me) => {
+        if (mounted && me) setUser(me);
+      })
+      .catch(() => {});
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  const displayName = user?.name || (user?.email ? user.email.split('@')[0] : 'Workspace User');
+  const displayEmail = user?.email || 'Not signed in';
+  const displayInitials =
+    displayName
+      .split(' ')
+      .filter(Boolean)
+      .map((p) => p[0])
+      .join('')
+      .slice(0, 2)
+      .toUpperCase() || 'U';
   const navItems = [
     { id: 'dashboard', label: 'Dashboard', icon: 'grid_view' },
     { id: 'capture-and-ingest', label: 'Capture & Ingest', icon: 'mic' },
@@ -79,14 +106,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <div className="flex items-center justify-between p-2 rounded bg-surface-container-lowest border border-surface-variant/30">
             <div className="flex items-center gap-2 min-w-0">
               <div className="w-7 h-7 rounded bg-secondary-container text-on-secondary-fixed flex items-center justify-center font-heading text-xs font-semibold shrink-0">
-                U
+                {displayInitials}
               </div>
               <div className="flex flex-col truncate">
                 <span className="font-heading text-xs text-on-surface font-semibold truncate">
-                  Workspace User
+                  {displayName}
                 </span>
                 <span className="font-serif text-[11px] text-on-surface-variant truncate">
-                  user@meetaction.local
+                  {displayEmail}
                 </span>
               </div>
             </div>

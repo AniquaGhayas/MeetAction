@@ -7,86 +7,131 @@ interface Meeting {
   source: string;
   icon: string;
   date: string;
+  createdAt: string;
   duration: string;
   actionItemsCount: number;
   tickets?: string[];
   status: 'Synced' | 'Needs Review';
 }
 
+type DateFilterOption = 'all' | 'today' | '7d' | '30d';
+
 interface MeetingsTableProps {
+  dateFilter?: DateFilterOption;
+  onDateFilterChange?: (filter: DateFilterOption) => void;
+  onMeetingsChange?: () => void;
   onReviewMeeting?: (meetingId: string) => void;
   onViewSummary?: (meetingId: string) => void;
 }
 
 export const MeetingsTable: React.FC<MeetingsTableProps> = ({
+  dateFilter: externalDateFilter,
+  onDateFilterChange,
+  onMeetingsChange,
   onReviewMeeting,
   onViewSummary,
 }) => {
   const [meetingsList, setMeetingsList] = useState<Meeting[]>([]);
   const [filterStatus, setFilterStatus] = useState<'All' | 'Synced' | 'Needs Review'>('All');
+  const [internalDateFilter, setInternalDateFilter] = useState<DateFilterOption>('all');
   const [tableSearch, setTableSearch] = useState('');
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    let mounted = true;
-    apiClient
-      .getMeetings()
-      .then((list) => {
-        if (!mounted) return;
-        setLoading(false);
-        if (!list || list.length === 0) {
-          setMeetingsList([]);
-          return;
+  const activeDateFilter = externalDateFilter ?? internalDateFilter;
+  const setDateFilter = (val: DateFilterOption) => {
+    setInternalDateFilter(val);
+    onDateFilterChange?.(val);
+  };
+
+  const fetchMeetings = async () => {
+    setLoading(true);
+    try {
+      const list = await apiClient.getMeetings();
+      if (!list || list.length === 0) {
+        setMeetingsList([]);
+        return;
+      }
+      const mapped: Meeting[] = list.map((m) => {
+        let icon = 'videocam';
+        let source = 'Audio Ingestion';
+        if (m.sourceType === 'audio') {
+          icon = 'mic';
+          source = 'Audio Clip / Recording';
+        } else if (m.sourceType === 'file') {
+          icon = 'description';
+          source = 'Uploaded Doc';
+        } else {
+          icon = 'notes';
+          source = 'Pasted Notes';
         }
-        const mapped: Meeting[] = list.map((m) => {
-          let icon = 'videocam';
-          let source = 'Audio Ingestion';
-          if (m.sourceType === 'audio') {
-            icon = 'mic';
-            source = 'Audio Clip / Recording';
-          } else if (m.sourceType === 'file') {
-            icon = 'description';
-            source = 'Uploaded Doc';
-          } else {
-            icon = 'notes';
-            source = 'Pasted Notes';
-          }
 
-          const dateStr = new Date(m.createdAt).toLocaleDateString('en-US', {
-            month: 'short',
-            day: 'numeric',
-            year: 'numeric',
-          });
-
-          return {
-            id: m.id,
-            title: m.title,
-            source,
-            icon,
-            date: dateStr,
-            duration: m.duration || 'Meeting',
-            actionItemsCount: m.actionItemsCount || 0,
-            tickets: m.tickets || [],
-            status: m.status === 'synced' ? 'Synced' : 'Needs Review',
-          };
+        const dateStr = new Date(m.createdAt).toLocaleDateString('en-US', {
+          month: 'short',
+          day: 'numeric',
+          year: 'numeric',
         });
-        setMeetingsList(mapped);
-      })
-      .catch((e) => {
-        console.warn('Could not fetch backend meetings:', e);
-        if (mounted) setLoading(false);
+
+        return {
+          id: m.id,
+          title: m.title,
+          source,
+          icon,
+          date: dateStr,
+          createdAt: m.createdAt,
+          duration: m.duration || 'Meeting',
+          actionItemsCount: m.actionItemsCount || 0,
+          tickets: m.tickets || [],
+          status: m.status === 'synced' ? 'Synced' : 'Needs Review',
+        };
       });
-    return () => {
-      mounted = false;
-    };
+      setMeetingsList(mapped);
+    } catch (e) {
+      console.warn('Could not fetch backend meetings:', e);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchMeetings();
   }, []);
+
+  const handleDeleteMeeting = async (meetingId: string, title: string) => {
+    if (!window.confirm(`Delete "${title}" from MeetAction? Any tickets already created in Jira or Trello will remain untouched.`)) {
+      return;
+    }
+    try {
+      await apiClient.deleteMeeting(meetingId);
+      setMeetingsList((prev) => prev.filter((m) => m.id !== meetingId));
+      onMeetingsChange?.();
+    } catch (e) {
+      console.error('Failed to delete meeting:', e);
+    }
+  };
 
   const filteredMeetings = meetingsList.filter((meeting) => {
     const matchesFilter = filterStatus === 'All' || meeting.status === filterStatus;
     const matchesSearch =
       meeting.title.toLowerCase().includes(tableSearch.toLowerCase()) ||
       meeting.source.toLowerCase().includes(tableSearch.toLowerCase());
-    return matchesFilter && matchesSearch;
+
+    let matchesDate = true;
+    if (activeDateFilter !== 'all') {
+      const created = new Date(meeting.createdAt);
+      const now = new Date();
+      if (activeDateFilter === 'today') {
+        matchesDate =
+          created.getFullYear() === now.getFullYear() &&
+          created.getMonth() === now.getMonth() &&
+          created.getDate() === now.getDate();
+      } else if (activeDateFilter === '7d') {
+        matchesDate = now.getTime() - created.getTime() <= 7 * 24 * 60 * 60 * 1000;
+      } else if (activeDateFilter === '30d') {
+        matchesDate = now.getTime() - created.getTime() <= 30 * 24 * 60 * 60 * 1000;
+      }
+    }
+
+    return matchesFilter && matchesSearch && matchesDate;
   });
 
   return (
@@ -107,14 +152,25 @@ export const MeetingsTable: React.FC<MeetingsTableProps> = ({
               className="w-full pl-9 pr-space-md py-2 bg-surface-container-low text-on-surface placeholder:text-secondary font-body-sm text-body-sm rounded-lg outline-none focus:bg-surface-container-lowest shadow-sm transition-all"
             />
           </div>
-          <button
-            type="button"
-            className="inline-flex items-center justify-between gap-2 px-space-md py-2 bg-surface-container-low text-on-surface font-body-sm text-body-sm rounded-lg hover:bg-surface-container transition-colors cursor-pointer"
-          >
-            <span className="material-symbols-outlined text-[16px] text-secondary">date_range</span>
-            <span>All Dates</span>
-            <span className="material-symbols-outlined text-[16px] text-secondary">arrow_drop_down</span>
-          </button>
+          <div className="relative inline-flex items-center">
+            <span className="material-symbols-outlined text-[16px] text-secondary absolute left-3 pointer-events-none">
+              date_range
+            </span>
+            <select
+              value={activeDateFilter}
+              onChange={(e) => setDateFilter(e.target.value as DateFilterOption)}
+              aria-label="Filter by date range"
+              className="pl-9 pr-8 py-2 bg-surface-container-low text-on-surface font-body-sm text-body-sm rounded-lg hover:bg-surface-container transition-colors cursor-pointer appearance-none outline-none"
+            >
+              <option value="all">All Dates</option>
+              <option value="today">Today</option>
+              <option value="7d">Last 7 Days</option>
+              <option value="30d">Last 30 Days</option>
+            </select>
+            <span className="material-symbols-outlined text-[16px] text-secondary absolute right-2.5 pointer-events-none">
+              arrow_drop_down
+            </span>
+          </div>
         </div>
 
         {/* Right: Status Filter Pills */}
@@ -183,6 +239,7 @@ export const MeetingsTable: React.FC<MeetingsTableProps> = ({
             </button>
             <button
               type="button"
+              onClick={fetchMeetings}
               className="p-1.5 rounded hover:bg-surface-container text-secondary hover:text-on-surface transition-colors cursor-pointer"
               title="Reload Table"
             >
@@ -232,7 +289,7 @@ export const MeetingsTable: React.FC<MeetingsTableProps> = ({
                         <div
                           className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
                             isNeedsReview
-                              ? 'bg-primary-fixed text-primary'
+                              ? 'bg-primary-fixed text-black'
                               : 'bg-surface-container text-secondary'
                           }`}
                         >
@@ -273,7 +330,7 @@ export const MeetingsTable: React.FC<MeetingsTableProps> = ({
                       <span
                         className={`inline-flex items-center justify-center w-7 h-7 rounded font-label-sm text-label-sm ${
                           isNeedsReview
-                            ? 'bg-primary-fixed text-primary font-bold'
+                            ? 'bg-primary-fixed text-black font-bold'
                             : 'bg-surface-container-high text-on-surface font-semibold'
                         }`}
                       >
@@ -304,8 +361,8 @@ export const MeetingsTable: React.FC<MeetingsTableProps> = ({
                     {/* Status Badge */}
                     <td className="py-space-md px-space-md">
                       {isNeedsReview ? (
-                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-primary-fixed text-primary font-label-sm text-label-sm font-semibold">
-                          <span className="w-1.5 h-1.5 rounded-full bg-primary" />{' '}
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-primary-fixed text-black font-label-sm text-label-sm font-semibold">
+                          <span className="w-1.5 h-1.5 rounded-full bg-black" />{' '}
                           Needs Review
                         </span>
                       ) : (
@@ -317,29 +374,39 @@ export const MeetingsTable: React.FC<MeetingsTableProps> = ({
 
                     {/* Action Button */}
                     <td className="py-space-md px-space-lg text-right">
-                      {isNeedsReview ? (
+                      <div className="inline-flex items-center justify-end gap-2">
+                        {isNeedsReview ? (
+                          <button
+                            type="button"
+                            onClick={() => onReviewMeeting?.(meeting.id)}
+                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-primary text-on-primary font-label-md text-label-md font-semibold shadow-sm hover:bg-primary-container transition-all cursor-pointer"
+                          >
+                            <span>Review Items</span>
+                            <span className="material-symbols-outlined text-[16px]">
+                              arrow_forward
+                            </span>
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => onViewSummary?.(meeting.id)}
+                            className="inline-flex items-center gap-1 font-label-md text-label-md text-secondary hover:text-primary transition-colors font-medium px-2 py-1 rounded hover:bg-surface-container cursor-pointer"
+                          >
+                            <span>View Summary</span>
+                            <span className="material-symbols-outlined text-[16px]">
+                              chevron_right
+                            </span>
+                          </button>
+                        )}
                         <button
                           type="button"
-                          onClick={() => onReviewMeeting?.(meeting.id)}
-                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-primary text-on-primary font-label-md text-label-md font-semibold shadow-sm hover:bg-primary-container transition-all cursor-pointer"
+                          onClick={() => handleDeleteMeeting(meeting.id, meeting.title)}
+                          title="Delete meeting from MeetAction (keeps Jira/Trello tickets)"
+                          className="p-1.5 rounded-lg text-secondary hover:text-error hover:bg-error/10 transition-colors cursor-pointer"
                         >
-                          <span>Review Items</span>
-                          <span className="material-symbols-outlined text-[16px]">
-                            arrow_forward
-                          </span>
+                          <span className="material-symbols-outlined text-[18px]">delete</span>
                         </button>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => onViewSummary?.(meeting.id)}
-                          className="inline-flex items-center gap-1 font-label-md text-label-md text-secondary hover:text-primary transition-colors font-medium px-2 py-1 rounded hover:bg-surface-container cursor-pointer"
-                        >
-                          <span>View Summary</span>
-                          <span className="material-symbols-outlined text-[16px]">
-                            chevron_right
-                          </span>
-                        </button>
-                      )}
+                      </div>
                     </td>
                   </tr>
                 );

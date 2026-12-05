@@ -81,6 +81,15 @@ export const TranscriptReviewView: React.FC<TranscriptReviewViewProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [pushStatus, setPushStatus] = useState<'idle' | 'pushing' | 'done'>('idle');
   const [pushResults, setPushResults] = useState<any[]>([]);
+  const [pushError, setPushError] = useState<string | null>(null);
+
+  // Target Tracker Pickers (Jira Project & Trello Board/List)
+  const [jiraProjects, setJiraProjects] = useState<Array<{ id: string; key: string; name: string }>>([]);
+  const [selectedJiraProject, setSelectedJiraProject] = useState('');
+  const [trelloBoards, setTrelloBoards] = useState<Array<{ id: string; name: string }>>([]);
+  const [selectedTrelloBoard, setSelectedTrelloBoard] = useState('');
+  const [trelloLists, setTrelloLists] = useState<Array<{ id: string; name: string }>>([]);
+  const [selectedTrelloList, setSelectedTrelloList] = useState('');
 
   // Audio Player State (Phase 3 Audio Support)
   const [audioUrl, setAudioUrl] = useState<string | null>(null);
@@ -94,6 +103,10 @@ export const TranscriptReviewView: React.FC<TranscriptReviewViewProps> = ({
   const [manualTitle, setManualTitle] = useState('');
   const [manualAssignee, setManualAssignee] = useState('');
   const [manualDueDate, setManualDueDate] = useState('');
+
+  // Inline speaker editing on transcript turns
+  const [editingTurnId, setEditingTurnId] = useState<number | null>(null);
+  const [editingSpeakerName, setEditingSpeakerName] = useState('');
 
   // Fetch real meeting details, audio, turns, and action items from backend
   useEffect(() => {
@@ -146,6 +159,34 @@ export const TranscriptReviewView: React.FC<TranscriptReviewViewProps> = ({
       isMounted = false;
     };
   }, [meetingId]);
+
+  // Load Jira projects & Trello boards/lists for target picker
+  useEffect(() => {
+    let mounted = true;
+    apiClient.getJiraProjects().then((projs) => {
+      if (mounted && projs.length > 0) {
+        setJiraProjects(projs);
+        setSelectedJiraProject(projs[0].key);
+      }
+    }).catch(() => {});
+
+    apiClient.getTrelloBoards().then((boards) => {
+      if (mounted && boards.length > 0) {
+        setTrelloBoards(boards);
+        setSelectedTrelloBoard(boards[0].id);
+        apiClient.getTrelloLists(boards[0].id).then((lists) => {
+          if (mounted && lists.length > 0) {
+            setTrelloLists(lists);
+            setSelectedTrelloList(lists[0].id);
+          }
+        }).catch(() => {});
+      }
+    }).catch(() => {});
+
+    return () => {
+      mounted = false;
+    };
+  }, []);
 
   // Audio Playback Handlers
   const togglePlayAudio = () => {
@@ -238,6 +279,17 @@ export const TranscriptReviewView: React.FC<TranscriptReviewViewProps> = ({
     }
   };
 
+  const detectedSpeakers = useMemo(() => {
+    const names = new Set<string>();
+    turns.forEach((t) => {
+      if (t.speaker?.name) names.add(t.speaker.name);
+    });
+    actionItems.forEach((it) => {
+      if (it.assignee?.name) names.add(it.assignee.name);
+    });
+    return Array.from(names);
+  }, [turns, actionItems]);
+
   const handleTitleChange = (itemId: string | number, newTitle: string) => {
     setActionItems((prev) =>
       prev.map((item) => (item.id === itemId ? { ...item, title: newTitle } : item))
@@ -245,6 +297,82 @@ export const TranscriptReviewView: React.FC<TranscriptReviewViewProps> = ({
 
     // Save to backend
     apiClient.updateActionItem(String(itemId), { description: newTitle }).catch(() => {});
+  };
+
+  const handleAssigneeChange = (itemId: string | number, newName: string) => {
+    const initials =
+      newName
+        .split(' ')
+        .filter(Boolean)
+        .map((n) => n[0])
+        .join('')
+        .slice(0, 2)
+        .toUpperCase() || 'UN';
+
+    setActionItems((prev) =>
+      prev.map((item) =>
+        item.id === itemId
+          ? {
+              ...item,
+              assignee: {
+                ...item.assignee,
+                name: newName,
+                initials,
+              },
+            }
+          : item
+      )
+    );
+
+    const existing = actionItems.find((i) => i.id === itemId);
+    apiClient
+      .updateActionItem(String(itemId), {
+        assigneeRaw: newName,
+        assignee: {
+          name: newName,
+          initials,
+          colorClass: existing?.assignee?.colorClass || 'bg-primary text-on-primary',
+        },
+      })
+      .catch(() => {});
+  };
+
+  const handleDueDateChange = (itemId: string | number, newDueDate: string) => {
+    setActionItems((prev) =>
+      prev.map((item) => (item.id === itemId ? { ...item, dueDate: newDueDate } : item))
+    );
+
+    apiClient.updateActionItem(String(itemId), { dueDate: newDueDate }).catch(() => {});
+  };
+
+  const handleSaveTurnSpeaker = async (turnId: number) => {
+    const clean = editingSpeakerName.trim();
+    if (!clean) {
+      setEditingTurnId(null);
+      return;
+    }
+
+    const initials =
+      clean
+        .split(' ')
+        .filter(Boolean)
+        .map((p) => p[0])
+        .join('')
+        .slice(0, 2)
+        .toUpperCase() || 'SP';
+
+    setTurns((prev) =>
+      prev.map((t) =>
+        t.id === turnId
+          ? { ...t, speaker: { ...t.speaker, name: clean, initials } }
+          : t
+      )
+    );
+    setEditingTurnId(null);
+
+    if (meetingId) {
+      apiClient.updateTurnSpeaker(meetingId, turnId, clean).catch(() => {});
+    }
   };
 
   const handleToggleDestination = (itemId: string | number) => {
@@ -316,16 +444,24 @@ export const TranscriptReviewView: React.FC<TranscriptReviewViewProps> = ({
     if (approved.length === 0) return;
 
     setPushStatus('pushing');
+    setPushError(null);
     try {
       const activeMeetingId = meetingId || '1';
-      const res = await apiClient.pushItems(activeMeetingId);
+      const res = await apiClient.pushItems(activeMeetingId, {
+        targetProject: selectedJiraProject || undefined,
+        targetBoard: selectedTrelloBoard || undefined,
+        targetList: selectedTrelloList || undefined,
+      });
       setPushStatus('done');
       setPushResults(res.results || []);
+      const failed = (res.results || []).filter((r) => r.status === 'failed');
+      if (failed.length > 0 && failed.length === (res.results || []).length) {
+        setPushError(failed[0].error || 'Failed to push action items.');
+      }
       onPushItems?.(approved);
     } catch (err: any) {
-      console.warn('Backend push returned error, completing with simulated cards:', err);
-      setPushStatus('done');
-      onPushItems?.(approved);
+      setPushStatus('idle');
+      setPushError(err.message || 'Failed to push action items. Check Integrations & Settings.');
     }
   };
 
@@ -381,7 +517,60 @@ export const TranscriptReviewView: React.FC<TranscriptReviewViewProps> = ({
               </span>
             </div>
           </div>
-          <div className="flex items-center gap-space-sm shrink-0 w-full lg:w-auto justify-end">
+          <div className="flex flex-wrap items-center gap-space-sm shrink-0 w-full lg:w-auto justify-end">
+            {jiraProjects.length > 0 && (
+              <select
+                value={selectedJiraProject}
+                onChange={(e) => setSelectedJiraProject(e.target.value)}
+                title="Target Jira Project"
+                className="h-9 px-2.5 rounded-lg bg-surface-container-low text-on-surface text-body-sm border border-outline-variant/40 outline-none"
+              >
+                {jiraProjects.map((p) => (
+                  <option key={p.id} value={p.key}>
+                    Jira: {p.name}
+                  </option>
+                ))}
+              </select>
+            )}
+
+            {trelloBoards.length > 0 && (
+              <>
+                <select
+                  value={selectedTrelloBoard}
+                  onChange={(e) => {
+                    const boardId = e.target.value;
+                    setSelectedTrelloBoard(boardId);
+                    apiClient.getTrelloLists(boardId).then((lists) => {
+                      setTrelloLists(lists);
+                      setSelectedTrelloList(lists[0]?.id || '');
+                    }).catch(() => {});
+                  }}
+                  title="Target Trello Board"
+                  className="h-9 px-2.5 rounded-lg bg-surface-container-low text-on-surface text-body-sm border border-outline-variant/40 outline-none"
+                >
+                  {trelloBoards.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      Board: {b.name}
+                    </option>
+                  ))}
+                </select>
+                {trelloLists.length > 0 && (
+                  <select
+                    value={selectedTrelloList}
+                    onChange={(e) => setSelectedTrelloList(e.target.value)}
+                    title="Target Trello List"
+                    className="h-9 px-2.5 rounded-lg bg-surface-container-low text-on-surface text-body-sm border border-outline-variant/40 outline-none"
+                  >
+                    {trelloLists.map((l) => (
+                      <option key={l.id} value={l.id}>
+                        List: {l.name}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </>
+            )}
+
             <button
               className="px-space-md py-2 rounded-lg bg-surface-container-low hover:bg-surface-container font-label-md text-label-md text-on-surface transition-colors inline-flex items-center gap-1.5 shadow-sm cursor-pointer"
               type="button"
@@ -392,42 +581,68 @@ export const TranscriptReviewView: React.FC<TranscriptReviewViewProps> = ({
             </button>
             <button
               className={`px-space-lg py-2 rounded-lg bg-primary hover:bg-primary-container text-on-primary font-label-md text-label-md font-semibold transition-all inline-flex items-center gap-2 shadow-sm cursor-pointer ${
-                approvedCount === 0 ? 'opacity-50 pointer-events-none' : ''
+                approvedCount === 0 || pushStatus === 'pushing' ? 'opacity-50 pointer-events-none' : ''
               }`}
               type="button"
               onClick={handlePush}
             >
               <span className="material-symbols-outlined text-[18px]">rocket_launch</span>
-              Push Approved Items ({approvedCount})
+              {pushStatus === 'pushing' ? 'Pushing...' : `Push Approved Items (${approvedCount})`}
             </button>
           </div>
         </div>
+
+        {pushError && (
+          <div className="p-space-md bg-error/10 border border-error/30 rounded-xl text-error font-body-sm text-body-sm">
+            {pushError}
+          </div>
+        )}
 
         {/* Push Results Live Feedback Pill (Phase 5 Step 13) */}
         {pushResults.length > 0 && (
           <div className="p-space-md bg-emerald-500/10 border border-emerald-500/30 rounded-xl flex flex-col gap-2">
             <div className="flex items-center gap-2 text-emerald-600 font-headline-sm text-headline-sm font-bold">
               <span className="material-symbols-outlined">check_circle</span>
-              <span>Successfully Synced {pushResults.length} Action Items to Trackers!</span>
+              <span>
+                Processed {pushResults.length} Action Items (
+                {pushResults.filter((r) => r.status === 'success').length} created,{' '}
+                {pushResults.filter((r) => r.status === 'failed').length} failed)
+              </span>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2">
-              {pushResults.map((ticket, idx) => (
-                <a
-                  key={idx}
-                  href={ticket.externalUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="px-3 py-2 bg-surface-container-lowest rounded-lg border border-emerald-500/20 flex items-center justify-between text-body-sm hover:border-emerald-500 transition-colors"
-                >
-                  <span className="font-semibold text-primary">{ticket.externalId}</span>
-                  <span className="text-secondary text-xs truncate max-w-[180px]">
-                    {ticket.description}
-                  </span>
-                  <span className="material-symbols-outlined text-[16px] text-primary">
-                    open_in_new
-                  </span>
-                </a>
-              ))}
+              {pushResults.map((ticket, idx) =>
+                ticket.status === 'failed' ? (
+                  <div
+                    key={idx}
+                    className="px-3 py-2 bg-surface-container-lowest rounded-lg border border-error/40 flex flex-col gap-1 text-body-sm"
+                  >
+                    <span className="font-semibold text-error">{ticket.destination} Failed</span>
+                    <span className="text-secondary text-xs truncate">{ticket.description}</span>
+                    <span className="text-error text-xs">{ticket.error}</span>
+                  </div>
+                ) : (
+                  <a
+                    key={idx}
+                    href={ticket.externalUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="px-3 py-2 bg-surface-container-lowest rounded-lg border border-emerald-500/20 flex items-center justify-between gap-2 text-body-sm hover:border-emerald-500 transition-colors"
+                  >
+                    <div className="flex flex-col min-w-0">
+                      <span className="font-semibold text-primary">{ticket.externalId}</span>
+                      <span className="text-secondary text-xs truncate max-w-[180px]">
+                        {ticket.description}
+                      </span>
+                      <span className="text-[11px] text-on-surface-variant truncate">
+                        {ticket.assignedTo ? `Assigned to: ${ticket.assignedTo}` : 'Unassigned'}
+                      </span>
+                    </div>
+                    <span className="material-symbols-outlined text-[16px] text-primary shrink-0">
+                      open_in_new
+                    </span>
+                  </a>
+                )
+              )}
             </div>
           </div>
         )}
@@ -520,9 +735,37 @@ export const TranscriptReviewView: React.FC<TranscriptReviewViewProps> = ({
                         >
                           {turn.speaker.initials}
                         </div>
-                        <span className="font-label-md text-label-md font-semibold text-on-surface">
-                          {turn.speaker.name}
-                        </span>
+                        {editingTurnId === turn.id ? (
+                          <div className="flex items-center gap-1">
+                            <input
+                              type="text"
+                              autoFocus
+                              value={editingSpeakerName}
+                              onChange={(e) => setEditingSpeakerName(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') handleSaveTurnSpeaker(turn.id);
+                                if (e.key === 'Escape') setEditingTurnId(null);
+                              }}
+                              onBlur={() => handleSaveTurnSpeaker(turn.id)}
+                              className="h-7 px-2 rounded bg-surface-container-low border border-primary text-label-md text-on-surface outline-none"
+                            />
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingTurnId(turn.id);
+                              setEditingSpeakerName(turn.speaker.name);
+                            }}
+                            title="Click to edit speaker name"
+                            className="inline-flex items-center gap-1 font-label-md text-label-md font-semibold text-on-surface hover:text-primary transition-colors cursor-pointer group/speaker"
+                          >
+                            <span>{turn.speaker.name}</span>
+                            <span className="material-symbols-outlined text-[14px] text-secondary opacity-0 group-hover/speaker:opacity-100 transition-opacity">
+                              edit
+                            </span>
+                          </button>
+                        )}
                         <span className="font-label-sm text-label-sm text-secondary font-mono">
                           {turn.timestamp}
                         </span>
@@ -653,28 +896,46 @@ export const TranscriptReviewView: React.FC<TranscriptReviewViewProps> = ({
                   </div>
                 )}
 
-                {/* Metadata Grid: Assignee, Due, Destination */}
+                {/* Metadata Grid: Assignee (Editable), Due (Editable), Destination */}
+                <datalist id="detected-speakers-list">
+                  {detectedSpeakers.map((name) => (
+                    <option key={name} value={name} />
+                  ))}
+                </datalist>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-space-sm pt-space-xs">
                   <div className="flex flex-col gap-1">
                     <label className="font-label-sm text-label-sm text-on-surface-variant">
-                      Assignee
+                      Assignee / Speaker
                     </label>
-                    <div className="flex items-center gap-2 px-space-sm py-1.5 rounded-lg bg-surface-container-low text-on-surface font-body-sm text-body-sm">
+                    <div className="flex items-center gap-2 px-space-sm py-1 rounded-lg bg-surface-container-low text-on-surface font-body-sm text-body-sm border border-transparent focus-within:border-primary">
                       <div
-                        className={`w-5 h-5 rounded-full ${item.assignee?.colorClass || 'bg-primary text-on-primary'} font-label-sm text-label-sm flex items-center justify-center font-bold text-[10px]`}
+                        className={`w-5 h-5 rounded-full shrink-0 ${item.assignee?.colorClass || 'bg-primary text-on-primary'} font-label-sm text-label-sm flex items-center justify-center font-bold text-[10px]`}
                       >
                         {item.assignee?.initials || 'A'}
                       </div>
-                      <span className="truncate">{item.assignee?.name || 'Unassigned'}</span>
+                      <input
+                        type="text"
+                        list="detected-speakers-list"
+                        value={item.assignee?.name || ''}
+                        onChange={(e) => handleAssigneeChange(item.id, e.target.value)}
+                        placeholder="Assign speaker..."
+                        className="w-full bg-transparent text-on-surface font-body-sm text-body-sm outline-none"
+                      />
                     </div>
                   </div>
                   <div className="flex flex-col gap-1">
                     <label className="font-label-sm text-label-sm text-on-surface-variant">
                       Due Date
                     </label>
-                    <div className="flex items-center gap-1.5 px-space-sm py-1.5 rounded-lg bg-surface-container-low text-on-surface font-body-sm text-body-sm">
-                      <span className="material-symbols-outlined text-[16px] text-primary">event</span>
-                      <span>{item.dueDate}</span>
+                    <div className="flex items-center gap-1.5 px-space-sm py-1 rounded-lg bg-surface-container-low text-on-surface font-body-sm text-body-sm border border-transparent focus-within:border-primary">
+                      <span className="material-symbols-outlined text-[16px] text-primary shrink-0">event</span>
+                      <input
+                        type="text"
+                        value={item.dueDate}
+                        onChange={(e) => handleDueDateChange(item.id, e.target.value)}
+                        placeholder="e.g. Friday EOD"
+                        className="w-full bg-transparent text-on-surface font-body-sm text-body-sm outline-none"
+                      />
                     </div>
                   </div>
                   <div className="flex flex-col gap-1">

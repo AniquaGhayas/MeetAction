@@ -4,9 +4,9 @@ export const BrandHeader: React.FC = () => {
   return (
     <div className="flex flex-col items-center text-center mb-6">
       {/* MeetAction Brand Glyph */}
-      <div className="w-12 h-12 rounded-xl bg-primary-fixed/50 flex items-center justify-center mb-3 shadow-sm group transition-transform hover:scale-105 duration-200">
+      <div className="w-12 h-12 rounded-xl bg-primary-fixed flex items-center justify-center mb-3 shadow-sm group transition-transform hover:scale-105 duration-200">
         <svg
-          className="w-7 h-7 text-primary"
+          className="w-7 h-7 text-black"
           fill="none"
           stroke="currentColor"
           strokeLinecap="round"

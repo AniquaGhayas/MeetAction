@@ -9,23 +9,39 @@ interface LoginPageProps {
 }
 
 export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
+  const [mode, setMode] = useState<'login' | 'register'>('login');
   const [authError, setAuthError] = useState<string | null>(null);
 
-  const handleGoogleSignIn = () => {
-    console.log('Initiating Google SSO flow...');
-  };
-
-  const handleAtlassianSignIn = () => {
-    console.log('Initiating Atlassian Jira SSO flow...');
-  };
-
-  const handleEmailSignIn = async (credentials: { email: string; password: string; rememberDevice: boolean }) => {
+  const handleAtlassianSignIn = async () => {
     setAuthError(null);
     try {
-      await apiClient.login(credentials.email, credentials.password);
+      const authUrl = await apiClient.getJiraAuthUrl();
+      if (authUrl) {
+        window.location.href = authUrl;
+      } else {
+        setAuthError('Atlassian OAuth URL is unavailable.');
+      }
+    } catch (err: any) {
+      setAuthError(err.message || 'Failed to initiate Atlassian SSO.');
+    }
+  };
+
+  const handleEmailAuth = async (credentials: {
+    email: string;
+    password: string;
+    name?: string;
+    rememberDevice: boolean;
+  }) => {
+    setAuthError(null);
+    try {
+      if (mode === 'register') {
+        await apiClient.register(credentials.email, credentials.password, credentials.name);
+      } else {
+        await apiClient.login(credentials.email, credentials.password);
+      }
       onLoginSuccess?.();
     } catch (err: any) {
-      setAuthError(err.message || 'Sign-in failed. Check your credentials and try again.');
+      setAuthError(err.message || 'Authentication failed. Check your credentials and try again.');
     }
   };
 
@@ -40,9 +56,13 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
         <div className="flex flex-col w-full items-center justify-center py-space-sm sm:py-space-md">
           {/* Main Login Card */}
           <LoginCard
-            onGoogleSignIn={handleGoogleSignIn}
+            mode={mode}
+            onToggleMode={() => {
+              setAuthError(null);
+              setMode((prev) => (prev === 'login' ? 'register' : 'login'));
+            }}
             onAtlassianSignIn={handleAtlassianSignIn}
-            onEmailSignIn={handleEmailSignIn}
+            onEmailSignIn={handleEmailAuth}
             authError={authError}
           />
 

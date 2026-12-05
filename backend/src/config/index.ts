@@ -1,8 +1,9 @@
 import dotenv from 'dotenv';
 import path from 'path';
 
-// Load .env from backend or root directory
+// Load .env from backend or root directory regardless of cwd
 dotenv.config();
+dotenv.config({ path: path.resolve(__dirname, '../../.env') });
 dotenv.config({ path: path.resolve(__dirname, '../../../.env') });
 
 export const config = {
@@ -12,16 +13,20 @@ export const config = {
   uploadDir: process.env.UPLOAD_DIR || path.resolve(__dirname, '../../uploads'),
   audioUploadDir: path.resolve(__dirname, '../../uploads/audio'),
   dataDir: path.resolve(__dirname, '../../data'),
-  openaiApiKey: process.env.OPENAI_API_KEY || '',
-  anthropicApiKey: process.env.ANTHROPIC_API_KEY || '',
-  deepgramApiKey: process.env.DEEPGRAM_API_KEY || '',
-  assemblyAiApiKey: process.env.ASSEMBLYAI_API_KEY || '',
-  sttProvider: process.env.STT_PROVIDER || 'deepgram',
+  openaiApiKey: (process.env.OPENAI_API_KEY || '').trim(),
+  anthropicApiKey: (process.env.ANTHROPIC_API_KEY || '').trim(),
+  deepgramApiKey: (process.env.DEEPGRAM_API_KEY || '').trim(),
+  assemblyAiApiKey: (process.env.ASSEMBLYAI_API_KEY || '').trim(),
+  sttProvider: (process.env.STT_PROVIDER || 'deepgram').trim(),
   redisUrl: process.env.REDIS_URL || '',
+  databaseUrl: process.env.DATABASE_URL || '',
   storageType: process.env.STORAGE_TYPE || 'local',
   s3Bucket: process.env.AWS_S3_BUCKET || process.env.S3_BUCKET || 'meetaction-uploads',
   jwtSecret: process.env.JWT_SECRET || 'meetaction-default-jwt-secret-key-32ch',
-  encryptionKey: process.env.ENCRYPTION_KEY || 'meetaction-aes-256-encryption-key-32c',
+  encryptionKey:
+    process.env.TOKEN_ENCRYPTION_KEY ||
+    process.env.ENCRYPTION_KEY ||
+    'meetaction-aes-256-encryption-key-32c',
   jira: {
     clientId: process.env.ATLASSIAN_CLIENT_ID || '',
     clientSecret: process.env.ATLASSIAN_CLIENT_SECRET || '',

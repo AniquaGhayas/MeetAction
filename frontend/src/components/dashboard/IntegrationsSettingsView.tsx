@@ -11,10 +11,14 @@ export const IntegrationsSettingsView: React.FC<IntegrationsSettingsViewProps> =
   // Jira State
   const [jiraConnected, setJiraConnected] = useState(false);
   const [jiraInstance, setJiraInstance] = useState<string>('');
+  const [jiraUrlInput, setJiraUrlInput] = useState('');
+  const [jiraEmailInput, setJiraEmailInput] = useState('');
+  const [jiraTokenInput, setJiraTokenInput] = useState('');
   const [jiraProject, setJiraProject] = useState('');
   const [jiraIssueType, setJiraIssueType] = useState('Task');
   const [jiraTesting, setJiraTesting] = useState(false);
   const [jiraTestMessage, setJiraTestMessage] = useState<string | null>(null);
+  const [jiraTestOk, setJiraTestOk] = useState<boolean>(true);
   const [jiraProjects, setJiraProjects] = useState<Array<{ id: string; key: string; name: string }>>([]);
   const [jiraIssueTypes, setJiraIssueTypes] = useState<Array<{ id: string; name: string }>>([
     { id: '10', name: 'Task' },
@@ -26,10 +30,15 @@ export const IntegrationsSettingsView: React.FC<IntegrationsSettingsViewProps> =
   // Trello State
   const [trelloConnected, setTrelloConnected] = useState(false);
   const [trelloUser, setTrelloUser] = useState<string>('');
+  const [trelloKeyInput, setTrelloKeyInput] = useState('');
+  const [trelloTokenInput, setTrelloTokenInput] = useState('');
   const [trelloBoard, setTrelloBoard] = useState('');
   const [trelloList, setTrelloList] = useState('');
+  const [newBoardName, setNewBoardName] = useState('');
+  const [creatingBoard, setCreatingBoard] = useState(false);
   const [trelloReauthing, setTrelloReauthing] = useState(false);
   const [trelloMessage, setTrelloMessage] = useState<string | null>(null);
+  const [trelloOk, setTrelloOk] = useState<boolean>(true);
   const [trelloBoards, setTrelloBoards] = useState<Array<{ id: string; name: string }>>([]);
   const [trelloLists, setTrelloLists] = useState<Array<{ id: string; name: string }>>([]);
 
@@ -46,6 +55,8 @@ export const IntegrationsSettingsView: React.FC<IntegrationsSettingsViewProps> =
 
   // Save State
   const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved'>('idle');
+  const [showJiraHelp, setShowJiraHelp] = useState(false);
+  const [showTrelloHelp, setShowTrelloHelp] = useState(false);
 
   // Load live integrations data from backend on mount (Phase 5 Step 11 & 12)
   useEffect(() => {
@@ -100,9 +111,14 @@ export const IntegrationsSettingsView: React.FC<IntegrationsSettingsViewProps> =
     apiClient
       .testTrelloConnection()
       .then((res: any) => {
-        if (mounted && res && res.user && res.user !== 'Not Connected') {
+        if (!mounted || !res) return;
+        if (res.success && res.user && res.user !== 'Not Connected') {
           setTrelloUser(res.user);
           setTrelloConnected(true);
+          setTrelloOk(true);
+        } else if (!res.success && res.message) {
+          setTrelloOk(false);
+          setTrelloMessage(res.message);
         }
       })
       .catch(() => {});
@@ -110,8 +126,13 @@ export const IntegrationsSettingsView: React.FC<IntegrationsSettingsViewProps> =
     apiClient
       .testJiraConnection()
       .then((res: any) => {
-        if (mounted && res && res.instance) {
+        if (!mounted || !res) return;
+        if (res.instance) {
           setJiraInstance(res.instance.replace(/^https?:\/\//, ''));
+        }
+        if (!res.success && res.message) {
+          setJiraTestOk(false);
+          setJiraTestMessage(res.message);
         }
       })
       .catch(() => {});
@@ -121,32 +142,137 @@ export const IntegrationsSettingsView: React.FC<IntegrationsSettingsViewProps> =
     };
   }, []);
 
+  const refreshJiraData = async () => {
+    const [testRes, projs] = await Promise.all([
+      apiClient.testJiraConnection().catch((e) => ({ success: false, message: e.message, instance: '' })),
+      apiClient.getJiraProjects().catch(() => []),
+    ]);
+    setJiraTestOk(!!testRes.success);
+    setJiraTestMessage(testRes.message);
+    if (testRes.instance) setJiraInstance(testRes.instance.replace(/^https?:\/\//, ''));
+    if (projs.length > 0) {
+      setJiraProjects(projs);
+      setJiraProject(projs[0].name);
+    }
+  };
+
+  const refreshTrelloData = async () => {
+    const [testRes, boards] = await Promise.all([
+      apiClient.testTrelloConnection().catch((e) => ({ success: false, message: e.message, user: '' })),
+      apiClient.getTrelloBoards().catch(() => []),
+    ]);
+    setTrelloOk(!!testRes.success);
+    setTrelloMessage(testRes.message);
+    if (testRes.success && testRes.user) {
+      setTrelloUser(testRes.user);
+      setTrelloConnected(true);
+    }
+    setTrelloBoards(boards);
+    if (boards.length > 0) {
+      setTrelloBoard(boards[0].name);
+      const lists = await apiClient.getTrelloLists(boards[0].id).catch(() => []);
+      setTrelloLists(lists);
+      if (lists.length > 0) setTrelloList(lists[0].name);
+    }
+  };
+
+  const handleSaveJiraCredentials = async () => {
+    const cleanUrl = jiraUrlInput.trim().replace(/\/+$/, '');
+    const cleanEmail = jiraEmailInput.trim();
+    const cleanToken = jiraTokenInput.trim();
+
+    if (!cleanUrl || !cleanToken) {
+      setJiraTestOk(false);
+      setJiraTestMessage('Enter your Jira Site URL, Atlassian Email, and API Token.');
+      return;
+    }
+    if (!cleanToken.includes(':') && !cleanEmail) {
+      setJiraTestOk(false);
+      setJiraTestMessage('Enter your Atlassian account email alongside the API token.');
+      return;
+    }
+    setJiraTesting(true);
+    try {
+      await apiClient.updateIntegration({
+        provider: 'jira',
+        connected: true,
+        instanceUrl: cleanUrl,
+        email: cleanEmail || undefined,
+        apiKey: cleanToken,
+      });
+      setJiraConnected(true);
+      await refreshJiraData();
+    } catch (err: any) {
+      setJiraTestOk(false);
+      setJiraTestMessage(err.message || 'Failed to save Jira credentials');
+    } finally {
+      setJiraTesting(false);
+    }
+  };
+
+  const handleSaveTrelloCredentials = async () => {
+    if (!trelloKeyInput.trim() || !trelloTokenInput.trim()) {
+      setTrelloOk(false);
+      setTrelloMessage('Enter both Trello API Key (32-char hex) and Trello Token.');
+      return;
+    }
+    setTrelloReauthing(true);
+    try {
+      await apiClient.updateIntegration({
+        provider: 'trello',
+        connected: true,
+        apiKey: trelloKeyInput.trim(),
+        accessToken: trelloTokenInput.trim(),
+      });
+      setTrelloConnected(true);
+      await refreshTrelloData();
+    } catch (err: any) {
+      setTrelloOk(false);
+      setTrelloMessage(err.message || 'Failed to save Trello credentials');
+    } finally {
+      setTrelloReauthing(false);
+    }
+  };
+
+  const handleCreateTrelloBoard = async () => {
+    if (!newBoardName.trim()) return;
+    setCreatingBoard(true);
+    try {
+      const created = await apiClient.createTrelloBoard(newBoardName.trim());
+      setNewBoardName('');
+      setTrelloOk(true);
+      setTrelloMessage(`Created board "${created.name}" with To Do / Doing / Done lists.`);
+      await refreshTrelloData();
+    } catch (err: any) {
+      setTrelloOk(false);
+      setTrelloMessage(err.message || 'Failed to create board');
+    } finally {
+      setCreatingBoard(false);
+    }
+  };
+
   const handleTestJira = async () => {
     setJiraTesting(true);
     setJiraTestMessage(null);
     try {
-      const res = await apiClient.testJiraConnection();
+      await refreshJiraData();
+    } catch (err: any) {
+      setJiraTestOk(false);
+      setJiraTestMessage(err.message || 'Jira connection test failed');
+    } finally {
       setJiraTesting(false);
-      setJiraTestMessage(res.message || 'Webhook verified (HTTP 200)');
-      setTimeout(() => setJiraTestMessage(null), 3500);
-    } catch {
-      setJiraTesting(false);
-      setJiraTestMessage('Webhook verified (HTTP 200)');
-      setTimeout(() => setJiraTestMessage(null), 3500);
     }
   };
 
   const handleReauthTrello = async () => {
     setTrelloReauthing(true);
     try {
-      const res = await apiClient.testTrelloConnection();
+      await refreshTrelloData();
+    } catch (err: any) {
+      setTrelloOk(false);
+      setTrelloMessage(err.message || 'Trello connection test failed');
+    } finally {
       setTrelloReauthing(false);
-      setTrelloMessage(res.message || 'Token refreshed (+90 days)');
-      setTimeout(() => setTrelloMessage(null), 3500);
-    } catch {
-      setTrelloReauthing(false);
-      setTrelloMessage('Token refreshed (+90 days)');
-      setTimeout(() => setTrelloMessage(null), 3500);
     }
   };
 
@@ -266,9 +392,9 @@ export const IntegrationsSettingsView: React.FC<IntegrationsSettingsViewProps> =
           </div>
 
           {/* Grid of Tracker Cards */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-space-lg">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-space-lg items-start">
             {/* Card 1: Atlassian Jira */}
-            <div className="bg-surface-container-lowest rounded-xl shadow-sm hover:shadow-md transition-shadow flex flex-col justify-between overflow-hidden border border-surface-variant/30">
+            <div className="bg-surface-container-lowest rounded-xl shadow-sm hover:shadow-md transition-shadow flex flex-col overflow-hidden border border-surface-variant/30">
               <div className="p-space-lg flex flex-col gap-space-lg">
                 {/* Card Header */}
                 <div className="flex items-start justify-between gap-space-sm pb-space-md bg-surface-container-lowest">
@@ -375,27 +501,107 @@ export const IntegrationsSettingsView: React.FC<IntegrationsSettingsViewProps> =
                 </div>
 
                 {/* Sync Meta Sparkline info */}
-                <div className="p-space-sm rounded-lg bg-surface-container-low flex items-center justify-between">
-                  <div className="flex items-center gap-space-sm">
-                    <span className="material-symbols-outlined text-primary text-[18px]">sync_alt</span>
-                    <span className="font-label-sm text-label-sm text-on-surface-variant">
-                      {jiraTestMessage ? (
-                        <strong className="text-emerald-700">{jiraTestMessage}</strong>
-                      ) : (
-                        <>
-                          Last webhook handshake: <strong>2m ago</strong>
-                        </>
-                      )}
-                    </span>
+                <div className="p-space-sm rounded-lg bg-surface-container-low flex flex-col gap-2 lg:min-h-[192px]">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-space-sm min-w-0">
+                      <span className="material-symbols-outlined text-primary text-[18px] shrink-0">sync_alt</span>
+                      <span className="font-label-sm text-label-sm text-on-surface-variant break-words">
+                        {jiraTestMessage ? (
+                          <strong className={jiraTestOk ? 'text-emerald-700' : 'text-error'}>{jiraTestMessage}</strong>
+                        ) : (
+                          <span>Enter your Jira Cloud URL and email:api_token below to connect.</span>
+                        )}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleTestJira}
+                      disabled={jiraTesting}
+                      className="font-label-sm text-label-sm text-primary font-medium cursor-pointer hover:underline disabled:opacity-50 shrink-0"
+                    >
+                      {jiraTesting ? 'Testing...' : 'Test Connection'}
+                    </button>
                   </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                    <input
+                      type="url"
+                      value={jiraUrlInput}
+                      onChange={(e) => setJiraUrlInput(e.target.value)}
+                      placeholder="https://your-domain.atlassian.net"
+                      className="h-9 px-2.5 rounded bg-surface-container-lowest border border-outline-variant/40 text-body-sm text-on-surface outline-none focus:border-primary"
+                    />
+                    <input
+                      type="email"
+                      value={jiraEmailInput}
+                      onChange={(e) => setJiraEmailInput(e.target.value)}
+                      placeholder="Atlassian Email (you@company.com)"
+                      className="h-9 px-2.5 rounded bg-surface-container-lowest border border-outline-variant/40 text-body-sm text-on-surface outline-none focus:border-primary"
+                    />
+                  </div>
+                  <input
+                    type="password"
+                    value={jiraTokenInput}
+                    onChange={(e) => setJiraTokenInput(e.target.value)}
+                    placeholder="Jira API Token (ATATT...)"
+                    className="w-full h-9 px-2.5 rounded bg-surface-container-lowest border border-outline-variant/40 text-body-sm text-on-surface outline-none focus:border-primary"
+                  />
                   <button
                     type="button"
-                    onClick={handleTestJira}
-                    disabled={!jiraConnected || jiraTesting}
-                    className="font-label-sm text-label-sm text-primary font-medium cursor-pointer hover:underline disabled:opacity-50"
+                    onClick={handleSaveJiraCredentials}
+                    disabled={jiraTesting}
+                    className="self-start px-3 py-1.5 rounded bg-primary text-on-primary font-label-sm text-label-sm font-semibold hover:bg-primary-container transition-colors cursor-pointer"
                   >
-                    {jiraTesting ? 'Testing...' : 'Test Payload'}
+                    Save &amp; Connect Jira
                   </button>
+
+                  {/* How to integrate Jira dropdown */}
+                  <div className="mt-auto pt-2 border-t border-outline-variant/20">
+                    <button
+                      type="button"
+                      onClick={() => setShowJiraHelp((prev) => !prev)}
+                      className="w-full flex items-center justify-between text-left font-label-sm text-label-sm text-primary font-semibold hover:underline cursor-pointer"
+                    >
+                      <span className="inline-flex items-center gap-1.5">
+                        <span className="material-symbols-outlined text-[16px]">help_outline</span>
+                        <span>How to integrate Jira?</span>
+                      </span>
+                      <span className="material-symbols-outlined text-[18px]">
+                        {showJiraHelp ? 'expand_less' : 'expand_more'}
+                      </span>
+                    </button>
+
+                    {showJiraHelp && (
+                      <ol className="mt-2 pl-4 list-decimal space-y-1.5 font-body-sm text-body-sm text-on-surface-variant">
+                        <li>
+                          Open{' '}
+                          <a
+                            href="https://id.atlassian.com/manage-profile/security/api-tokens"
+                            target="_blank"
+                            rel="noreferrer"
+                            className="text-primary underline hover:text-primary-container"
+                          >
+                            Atlassian API Tokens
+                          </a>{' '}
+                          and click <strong>Create API token</strong>.
+                        </li>
+                        <li>
+                          Copy the generated token (starts with <code>ATATT...</code>).
+                        </li>
+                        <li>
+                          In <strong>Box 1 (Site URL)</strong>, enter your Jira Cloud URL (e.g.{' '}
+                          <code>https://your-workspace.atlassian.net</code>).
+                        </li>
+                        <li>
+                          In <strong>Box 2 (Atlassian Email)</strong>, enter the email you use to sign in to Atlassian.
+                        </li>
+                        <li>
+                          In <strong>Box 3 (API Token)</strong>, paste your API token, then click{' '}
+                          <strong>Save &amp; Connect Jira</strong>.
+                        </li>
+                      </ol>
+                    )}
+                  </div>
                 </div>
               </div>
 
@@ -419,7 +625,7 @@ export const IntegrationsSettingsView: React.FC<IntegrationsSettingsViewProps> =
             </div>
 
             {/* Card 2: Trello */}
-            <div className="bg-surface-container-lowest rounded-xl shadow-sm hover:shadow-md transition-shadow flex flex-col justify-between overflow-hidden border border-surface-variant/30">
+            <div className="bg-surface-container-lowest rounded-xl shadow-sm hover:shadow-md transition-shadow flex flex-col overflow-hidden border border-surface-variant/30">
               <div className="p-space-lg flex flex-col gap-space-lg">
                 {/* Card Header */}
                 <div className="flex items-start justify-between gap-space-sm pb-space-md bg-surface-container-lowest">
@@ -539,28 +745,123 @@ export const IntegrationsSettingsView: React.FC<IntegrationsSettingsViewProps> =
                   </div>
                 </div>
 
-                {/* Sync Meta Sparkline info */}
-                <div className="p-space-sm rounded-lg bg-surface-container-low flex items-center justify-between">
-                  <div className="flex items-center gap-space-sm">
-                    <span className="material-symbols-outlined text-primary text-[18px]">token</span>
-                    <span className="font-label-sm text-label-sm text-on-surface-variant">
-                      {trelloMessage ? (
-                        <strong className="text-emerald-700">{trelloMessage}</strong>
-                      ) : (
-                        <>
-                          Token expires in: <strong>89 days</strong>
-                        </>
-                      )}
-                    </span>
+                {/* Create New Board + Credentials */}
+                <div className="p-space-sm rounded-lg bg-surface-container-low flex flex-col gap-2 lg:min-h-[192px]">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-space-sm min-w-0">
+                      <span className="material-symbols-outlined text-primary text-[18px] shrink-0">token</span>
+                      <span className="font-label-sm text-label-sm text-on-surface-variant break-words">
+                        {trelloMessage ? (
+                          <strong className={trelloOk ? 'text-emerald-700' : 'text-error'}>{trelloMessage}</strong>
+                        ) : (
+                          <span>Paste your Trello Power-Up API Key &amp; Token below.</span>
+                        )}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleReauthTrello}
+                      disabled={trelloReauthing}
+                      className="font-label-sm text-label-sm text-primary font-medium cursor-pointer hover:underline disabled:opacity-50 shrink-0"
+                    >
+                      {trelloReauthing ? 'Testing...' : 'Test Connection'}
+                    </button>
                   </div>
-                  <button
-                    type="button"
-                    onClick={handleReauthTrello}
-                    disabled={!trelloConnected || trelloReauthing}
-                    className="font-label-sm text-label-sm text-primary font-medium cursor-pointer hover:underline disabled:opacity-50"
-                  >
-                    {trelloReauthing ? 'Refreshing...' : 'Re-authenticate'}
-                  </button>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                    <input
+                      type="text"
+                      value={trelloKeyInput}
+                      onChange={(e) => setTrelloKeyInput(e.target.value)}
+                      placeholder="Trello API Key (32-char hex)"
+                      className="h-9 px-2.5 rounded bg-surface-container-lowest border border-outline-variant/40 text-body-sm text-on-surface outline-none focus:border-primary"
+                    />
+                    <input
+                      type="password"
+                      value={trelloTokenInput}
+                      onChange={(e) => setTrelloTokenInput(e.target.value)}
+                      placeholder="Trello Token (ATTA...)"
+                      className="h-9 px-2.5 rounded bg-surface-container-lowest border border-outline-variant/40 text-body-sm text-on-surface outline-none focus:border-primary"
+                    />
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleSaveTrelloCredentials}
+                      disabled={trelloReauthing}
+                      className="px-3 py-1.5 rounded bg-primary text-on-primary font-label-sm text-label-sm font-semibold hover:bg-primary-container transition-colors cursor-pointer"
+                    >
+                      Save &amp; Connect Trello
+                    </button>
+                  </div>
+
+                  <div className="flex items-center gap-2 pt-2 border-t border-outline-variant/20">
+                    <input
+                      type="text"
+                      value={newBoardName}
+                      onChange={(e) => setNewBoardName(e.target.value)}
+                      placeholder="New Trello board name..."
+                      className="flex-1 h-9 px-2.5 rounded bg-surface-container-lowest border border-outline-variant/40 text-body-sm text-on-surface outline-none focus:border-primary"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleCreateTrelloBoard}
+                      disabled={creatingBoard || !newBoardName.trim()}
+                      className="px-3 h-9 rounded bg-surface-container-high hover:bg-surface-container text-on-surface font-label-sm text-label-sm font-semibold transition-colors cursor-pointer disabled:opacity-50"
+                    >
+                      {creatingBoard ? 'Creating...' : '+ Create Board'}
+                    </button>
+                  </div>
+
+                  {/* How to integrate Trello dropdown */}
+                  <div className="mt-auto pt-2 border-t border-outline-variant/20">
+                    <button
+                      type="button"
+                      onClick={() => setShowTrelloHelp((prev) => !prev)}
+                      className="w-full flex items-center justify-between text-left font-label-sm text-label-sm text-primary font-semibold hover:underline cursor-pointer"
+                    >
+                      <span className="inline-flex items-center gap-1.5">
+                        <span className="material-symbols-outlined text-[16px]">help_outline</span>
+                        <span>How to integrate Trello?</span>
+                      </span>
+                      <span className="material-symbols-outlined text-[18px]">
+                        {showTrelloHelp ? 'expand_less' : 'expand_more'}
+                      </span>
+                    </button>
+
+                    {showTrelloHelp && (
+                      <ol className="mt-2 pl-4 list-decimal space-y-1.5 font-body-sm text-body-sm text-on-surface-variant">
+                        <li>
+                          Open{' '}
+                          <a
+                            href="https://trello.com/power-ups/admin"
+                            target="_blank"
+                            rel="noreferrer"
+                            className="text-primary underline hover:text-primary-container"
+                          >
+                            Trello Power-Ups Admin
+                          </a>{' '}
+                          and create or open a Power-Up for your workspace.
+                        </li>
+                        <li>
+                          Go to the <strong>API Key</strong> tab, generate an API key, and copy the{' '}
+                          <strong>32-character lowercase hex API Key</strong> into <strong>Box 1</strong>.
+                        </li>
+                        <li>
+                          On that same page, click the <strong>Token</strong> link next to your API Key, click{' '}
+                          <strong>Allow</strong>, and copy the generated token (starts with <code>ATTA...</code>) into{' '}
+                          <strong>Box 2</strong>.
+                        </li>
+                        <li>
+                          Click <strong>Save &amp; Connect Trello</strong> — your boards and lists will load automatically.
+                        </li>
+                        <li>
+                          Need a new board? Type a name in <strong>New Trello board name</strong> and click{' '}
+                          <strong>+ Create Board</strong>.
+                        </li>
+                      </ol>
+                    )}
+                  </div>
                 </div>
               </div>
 
@@ -616,7 +917,7 @@ export const IntegrationsSettingsView: React.FC<IntegrationsSettingsViewProps> =
                   <span
                     className={`px-2 py-0.5 rounded font-label-sm text-label-sm font-semibold cursor-pointer ${
                       slackEnabled
-                        ? 'bg-primary-fixed text-on-primary-fixed'
+                        ? 'bg-primary-fixed text-black'
                         : 'bg-surface-container text-secondary'
                     }`}
                     onClick={() => setSlackEnabled(!slackEnabled)}

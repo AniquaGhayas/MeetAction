@@ -10,12 +10,12 @@ export const itemController = {
       const itemId = String(req.params.id);
       const updates = req.body;
 
-      const existing = db.getActionItem(itemId);
+      const existing = await db.getActionItem(itemId);
       if (!existing) {
         return res.status(404).json({ error: 'Action item not found' });
       }
 
-      const updated = db.updateActionItem(itemId, updates);
+      const updated = await db.updateActionItem(itemId, updates);
       return res.json({ success: true, item: updated });
     } catch (err: any) {
       console.error('Error updating item:', err);
@@ -27,7 +27,7 @@ export const itemController = {
   async createManualItem(req: Request, res: Response) {
     try {
       const meetingId = String(req.params.id);
-      const meeting = db.getMeeting(meetingId);
+      const meeting = await db.getMeeting(meetingId);
       if (!meeting) {
         return res.status(404).json({ error: 'Meeting not found' });
       }
@@ -67,7 +67,7 @@ export const itemController = {
         updatedAt: now,
       };
 
-      db.saveActionItem(newItem);
+      await db.saveActionItem(newItem);
       return res.status(201).json({ success: true, item: newItem });
     } catch (err: any) {
       console.error('Error adding item:', err);
@@ -79,7 +79,7 @@ export const itemController = {
   async deleteItem(req: Request, res: Response) {
     try {
       const itemId = String(req.params.id);
-      const success = db.deleteActionItem(itemId);
+      const success = await db.deleteActionItem(itemId);
       if (!success) {
         return res.status(404).json({ error: 'Item not found' });
       }

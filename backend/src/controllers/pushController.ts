@@ -8,7 +8,7 @@ export const pushController = {
   async pushItems(req: Request, res: Response) {
     try {
       const meetingId = String(req.params.id);
-      const meeting = db.getMeeting(meetingId);
+      const meeting = await db.getMeeting(meetingId);
       if (!meeting) {
         return res.status(404).json({ error: 'Meeting not found' });
       }
@@ -21,7 +21,7 @@ export const pushController = {
         itemIds,
       } = req.body || {};
 
-      const allItems = db.getActionItemsByMeetingId(meetingId);
+      const allItems = await db.getActionItemsByMeetingId(meetingId);
       let itemsToPush = allItems.filter((it) => it.included && !it.excluded);
 
       if (Array.isArray(itemIds) && itemIds.length > 0) {
@@ -47,7 +47,7 @@ export const pushController = {
               listId: targetList,
             });
 
-            db.updateActionItem(item.id, {
+            await db.updateActionItem(item.id, {
               status: 'pushed',
               pushedTo: 'trello',
               externalId: cardResult.externalId,
@@ -62,6 +62,7 @@ export const pushController = {
               destination: 'Trello',
               externalId: cardResult.externalId,
               externalUrl: cardResult.externalUrl,
+              assignedTo: cardResult.assignedTo || null,
               status: 'success',
             });
           } else {
@@ -70,7 +71,7 @@ export const pushController = {
               issueType: targetIssueType,
             });
 
-            db.updateActionItem(item.id, {
+            await db.updateActionItem(item.id, {
               status: 'pushed',
               pushedTo: 'jira',
               externalId: issueResult.externalId,
@@ -85,6 +86,7 @@ export const pushController = {
               destination: 'Jira',
               externalId: issueResult.externalId,
               externalUrl: issueResult.externalUrl,
+              assignedTo: issueResult.assignedTo || null,
               status: 'success',
             });
           }
@@ -105,7 +107,7 @@ export const pushController = {
 
       const existingTickets = meeting.tickets || [];
       if (succeededCount > 0) {
-        db.updateMeeting(meetingId, {
+        await db.updateMeeting(meetingId, {
           status: 'synced',
           tickets: Array.from(new Set([...existingTickets, ...pushedTickets])),
         });

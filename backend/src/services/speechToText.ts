@@ -21,14 +21,23 @@ export async function transcribeAudio(
       console.log('[STT Service] Calling Deepgram API (Nova-2 with Diarization)...');
       const fileBuffer = fs.readFileSync(filePath);
       const ext = path.extname(filePath).toLowerCase();
-      const mimeType = ext === '.mp3' ? 'audio/mp3' : ext === '.m4a' ? 'audio/m4a' : 'audio/wav';
+      const mimeMap: Record<string, string> = {
+        '.mp3': 'audio/mpeg',
+        '.m4a': 'audio/mp4',
+        '.wav': 'audio/wav',
+        '.webm': 'audio/webm',
+        '.ogg': 'audio/ogg',
+        '.flac': 'audio/flac',
+        '.aac': 'audio/aac',
+      };
+      const mimeType = mimeMap[ext] || 'audio/webm';
 
       const response = await fetch(
         'https://api.deepgram.com/v1/listen?model=nova-2&smart_format=true&diarize=true&punctuate=true',
         {
           method: 'POST',
           headers: {
-            Authorization: `Token ${config.deepgramApiKey}`,
+            Authorization: `Token ${config.deepgramApiKey.trim()}`,
             'Content-Type': mimeType,
           },
           body: fileBuffer,
@@ -82,7 +91,82 @@ export async function transcribeAudio(
     }
   }
 
-  // 2. Check if OpenAI API key is available (Whisper fallback)
+  // 2. Try AssemblyAI if key is available
+  if (config.assemblyAiApiKey) {
+    try {
+      console.log('[STT Service] Calling AssemblyAI API...');
+      const fileBuffer = fs.readFileSync(filePath);
+      const uploadRes = await fetch('https://api.assemblyai.com/v2/upload', {
+        method: 'POST',
+        headers: {
+          authorization: config.assemblyAiApiKey,
+          'content-type': 'application/octet-stream',
+        },
+        body: fileBuffer,
+      });
+
+      if (uploadRes.ok) {
+        const { upload_url }: any = await uploadRes.json();
+        const txRes = await fetch('https://api.assemblyai.com/v2/transcript', {
+          method: 'POST',
+          headers: {
+            authorization: config.assemblyAiApiKey,
+            'content-type': 'application/json',
+          },
+          body: JSON.stringify({ audio_url: upload_url, speaker_labels: true }),
+        });
+
+        if (txRes.ok) {
+          const { id }: any = await txRes.json();
+          for (let attempt = 0; attempt < 40; attempt++) {
+            await new Promise((r) => setTimeout(r, 1500));
+            const pollRes = await fetch(`https://api.assemblyai.com/v2/transcript/${id}`, {
+              headers: { authorization: config.assemblyAiApiKey },
+            });
+            if (!pollRes.ok) break;
+            const pollData: any = await pollRes.json();
+            if (pollData.status === 'completed') {
+              const rawTranscript = (pollData.text || '').trim();
+              const utterances = Array.isArray(pollData.utterances) ? pollData.utterances : [];
+              const turns: TranscriptTurn[] = utterances.map((u: any, idx: number) => {
+                const startSec = Math.floor((u.start || 0) / 1000);
+                const timestamp = `${String(Math.floor(startSec / 60)).padStart(2, '0')}:${String(startSec % 60).padStart(2, '0')}`;
+                const speakerName = `Speaker ${u.speaker || idx + 1}`;
+                return {
+                  id: idx + 1,
+                  meetingId,
+                  speaker: {
+                    name: speakerName,
+                    initials: speakerName.slice(0, 2).toUpperCase(),
+                    colorClass: idx % 2 === 0 ? 'bg-secondary text-on-secondary' : 'bg-primary text-on-primary',
+                  },
+                  timestamp,
+                  text: u.text || '',
+                };
+              });
+
+              if (rawTranscript) {
+                console.log(`[STT Service] AssemblyAI transcription successful! (${turns.length} turns)`);
+                return {
+                  rawTranscript,
+                  turns: turns.length > 0 ? turns : parseRawTextIntoTurns(rawTranscript, meetingId),
+                };
+              }
+              break;
+            }
+            if (pollData.status === 'error') {
+              console.warn('[STT Service] AssemblyAI transcription error:', pollData.error);
+              break;
+            }
+          }
+        }
+      }
+    } catch (err: any) {
+      console.warn('[STT Service] AssemblyAI call error:', err.message);
+    }
+  }
+
+  // 3. Check if OpenAI API key is available (Whisper fallback)
   if (config.openaiApiKey) {
     try {
       console.log('[STT Service] Using OpenAI Whisper API...');
@@ -112,12 +196,8 @@ export async function transcribeAudio(
           const startMin = Math.floor(seg.start / 60);
           const startSec = Math.floor(seg.start % 60);
           const timestamp = `${String(startMin).padStart(2, '0')}:${String(startSec).padStart(2, '0')}`;
-          const speakers = ['Alex Mercer', 'Sarah Chen', 'Elena Rostova', 'Marcus Vance', 'David Miller'];
-          const speakerName = speakers[idx % speakers.length];
-          const initials = speakerName
-            .split(' ')
-            .map((n) => n[0])
-            .join('');
+          const speakerName = 'Speaker 1';
+          const initials = 'S1';
 
           return {
             id: idx + 1,
@@ -145,8 +225,13 @@ export async function transcribeAudio(
     }
   }
 
-  // Fallback intelligent speech-to-text generation based on audio file & context
-  return generateAudioFallbackTranscription(filePath, meetingId, options?.meetingTitle);
+  if (options?.meetingTitle === '__allow_mock__') {
+    return generateAudioFallbackTranscription(filePath, meetingId, options?.meetingTitle);
+  }
+
+  throw new Error(
+    'Speech-to-text transcription failed or returned empty speech. Check your Deepgram/OpenAI API key and ensure your recording contains audible speech.'
+  );
 }
 
 function parseRawTextIntoTurns(rawText: string, meetingId: string): TranscriptTurn[] {

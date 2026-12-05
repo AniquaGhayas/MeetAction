@@ -68,8 +68,15 @@ export interface ApiMeetingDetailResponse {
 
 const API_BASE = '/api';
 const TOKEN_KEY = 'meetaction_jwt';
+const USER_KEY = 'meetaction_user';
 
-// --- Token helpers ---
+export interface AuthUser {
+  id: string;
+  email: string;
+  name?: string;
+}
+
+// --- Token & User helpers ---
 export const authToken = {
   get(): string | null {
     return localStorage.getItem(TOKEN_KEY);
@@ -79,6 +86,18 @@ export const authToken = {
   },
   clear(): void {
     localStorage.removeItem(TOKEN_KEY);
+    localStorage.removeItem(USER_KEY);
+  },
+  getUser(): AuthUser | null {
+    try {
+      const raw = localStorage.getItem(USER_KEY);
+      return raw ? (JSON.parse(raw) as AuthUser) : null;
+    } catch {
+      return null;
+    }
+  },
+  setUser(user: AuthUser): void {
+    localStorage.setItem(USER_KEY, JSON.stringify(user));
   },
 };
 
@@ -112,10 +131,11 @@ export const apiClient = {
     }
     const data = await res.json();
     if (data.token) authToken.set(data.token);
+    if (data.user) authToken.setUser(data.user);
     return data;
   },
 
-  async register(email: string, password: string, name?: string): Promise<{ token: string; user: { id: string; email: string } }> {
+  async register(email: string, password: string, name?: string): Promise<{ token: string; user: { id: string; email: string; name?: string } }> {
     const res = await fetch(`${API_BASE}/auth/register`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -127,6 +147,7 @@ export const apiClient = {
     }
     const data = await res.json();
     if (data.token) authToken.set(data.token);
+    if (data.user) authToken.setUser(data.user);
     return data;
   },
 
@@ -134,6 +155,7 @@ export const apiClient = {
     const res = await apiFetch(`${API_BASE}/auth/me`);
     if (!res.ok) return null;
     const data = await res.json();
+    if (data.user) authToken.setUser(data.user);
     return data.user || null;
   },
 
@@ -162,8 +184,30 @@ export const apiClient = {
     return res.json();
   },
 
-  async createMeetingFromAudio(
-    audioFile: File | Blob,
+  async deleteMeeting(id: string): Promise<{ success: boolean }> {
+    const res = await apiFetch(`${API_BASE}/meetings/${id}`, {
+      method: 'DELETE',
+    });
+    if (!res.ok) throw new Error('Failed to delete meeting');
+    return res.json();
+  },
+
+  async updateTurnSpeaker(
+    meetingId: string,
+    turnId: number,
+    speakerName: string
+  ): Promise<{ turn: ApiTranscriptTurn }> {
+    const res = await apiFetch(`${API_BASE}/meetings/${meetingId}/turns/${turnId}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ speakerName }),
+    });
+    if (!res.ok) throw new Error('Failed to update speaker');
+    return res.json();
+  },
+
+  async createMeetingFromFile(
+    file: File | Blob,
     title: string,
     destination: string = 'jira'
   ): Promise<{ meeting: ApiMeeting }> {
@@ -171,22 +215,30 @@ export const apiClient = {
     formData.append('title', title);
     formData.append('destination', destination);
 
+    const ext = file.type.includes('wav') ? 'wav' : file.type.includes('mp3') ? 'mp3' : 'webm';
     const filename =
-      audioFile instanceof File ? audioFile.name : `audio-recording-${Date.now()}.webm`;
-    formData.append('file', audioFile, filename);
+      file instanceof File ? file.name : `audio-recording-${Date.now()}.${ext}`;
+    formData.append('file', file, filename);
 
     const res = await apiFetch(`${API_BASE}/meetings`, {
       method: 'POST',
-      // No Content-Type header — browser sets it with the boundary for FormData
       headers: authHeaders(),
       body: formData,
     });
 
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
-      throw new Error(err.details || 'Failed to upload audio meeting');
+      throw new Error(err.details || err.error || 'Failed to upload file');
     }
     return res.json();
+  },
+
+  async createMeetingFromAudio(
+    audioFile: File | Blob,
+    title: string,
+    destination: string = 'jira'
+  ): Promise<{ meeting: ApiMeeting }> {
+    return this.createMeetingFromFile(audioFile, title, destination);
   },
 
   async createMeetingFromText(
@@ -266,6 +318,7 @@ export const apiClient = {
       destination: string;
       externalId: string;
       externalUrl: string;
+      assignedTo?: string | null;
       status: string;
       error?: string;
     }>;
@@ -309,6 +362,8 @@ export const apiClient = {
     connected: boolean;
     instanceUrl?: string;
     apiKey?: string;
+    accessToken?: string;
+    email?: string;
     userId?: string;
   }) {
     const res = await apiFetch(`${API_BASE}/integrations`, {
@@ -343,19 +398,31 @@ export const apiClient = {
     const res = await apiFetch(`${API_BASE}/integrations/jira/test`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ userId: userId || 'default_user' }),
+      body: JSON.stringify(userId ? { userId } : {}),
     });
-    if (!res.ok) throw new Error('Jira connection test failed');
-    return res.json();
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || data.message || 'Jira connection test failed');
+    return data;
   },
 
   // Trello API Adapters
-  async getTrelloBoards(userId?: string): Promise<Array<{ id: string; name: string; desc?: string }>> {
+  async getTrelloBoards(userId?: string): Promise<Array<{ id: string; name: string; desc?: string; url?: string }>> {
     const url = userId ? `${API_BASE}/integrations/trello/boards?userId=${userId}` : `${API_BASE}/integrations/trello/boards`;
     const res = await apiFetch(url);
     if (!res.ok) return [];
     const data = await res.json();
     return data.boards || [];
+  },
+
+  async createTrelloBoard(name: string): Promise<{ id: string; name: string; url?: string }> {
+    const res = await apiFetch(`${API_BASE}/integrations/trello/boards`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'Failed to create Trello board');
+    return data.board;
   },
 
   async getTrelloLists(boardId?: string, userId?: string): Promise<Array<{ id: string; name: string; idBoard: string }>> {
@@ -372,10 +439,11 @@ export const apiClient = {
     const res = await apiFetch(`${API_BASE}/integrations/trello/test`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ userId: userId || 'default_user' }),
+      body: JSON.stringify(userId ? { userId } : {}),
     });
-    if (!res.ok) throw new Error('Trello connection test failed');
-    return res.json();
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || data.message || 'Trello connection test failed');
+    return data;
   },
 
   // OAuth Start Endpoints

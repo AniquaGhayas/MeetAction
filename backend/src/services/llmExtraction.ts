@@ -20,24 +20,34 @@ export async function extractActionItems(
 
   let extractedRaw: ExtractedItemPayload[] = [];
 
+  // Format transcript with speaker context when turns are available
+  const formattedTranscript =
+    turns.length > 0
+      ? turns.map((t) => `[${t.timestamp}] ${t.speaker.name}: ${t.text}`).join('\n')
+      : rawTranscript;
+
   // Try calling OpenAI if API key exists
   if (config.openaiApiKey) {
     try {
-      console.log('[LLM Service] Using OpenAI for structured extraction...');
-      const prompt = `You are an expert executive assistant. Analyze this meeting transcript and extract all concrete action items, commitments, and assigned tasks.
-Return ONLY a valid JSON array of objects with the following schema:
-[
-  {
-    "description": "Clear imperative action item summary (e.g., Fix Redis cache eviction policy before load testing)",
-    "assignee": "Person assigned or taking responsibility (or 'Unassigned')",
-    "due_date": "Due date mentioned (e.g., 'Oct 24, 2024' or 'Friday 5 PM' or 'Unspecified')",
-    "source_snippet": "Exact quote or close snippet from the transcript",
-    "confidence": 95
-  }
-]
+      console.log('[LLM Service] Using OpenAI for thorough structured extraction...');
+      const prompt = `You are an expert executive assistant and technical project manager.
+Analyze the following meeting transcript carefully and extract EVERY SINGLE action item, task, commitment, follow-up, deliverable, investigation, or next step — do NOT skip minor tasks or merge separate tasks together.
+
+Return ONLY a valid JSON object with an "items" array matching this exact schema:
+{
+  "items": [
+    {
+      "description": "Clear, specific imperative action item (e.g., Update staging Redis eviction policy before load testing)",
+      "assignee": "Exact person/speaker name responsible. Rules: (1) If the speaker says 'I will / I'll / I can / Let me...', assign that speaker's name. (2) If someone delegates ('Sarah, please...', 'Alex should...'), assign that named person. (3) Only use 'Unassigned' if truly no person can be inferred.",
+      "due_date": "Mentioned deadline (e.g., 'Thursday 2 PM', 'Friday EOD', 'Oct 24, 2024', or 'Next Sprint' if unspecified)",
+      "source_snippet": "Exact quote from the transcript supporting this task",
+      "confidence": 95
+    }
+  ]
+}
 
 Transcript:
-${rawTranscript}`;
+${formattedTranscript.slice(0, 45000)}`;
 
       const res = await fetch('https://api.openai.com/v1/chat/completions', {
         method: 'POST',
@@ -57,32 +67,62 @@ ${rawTranscript}`;
         const data: any = await res.json();
         const content = data.choices?.[0]?.message?.content || '{}';
         const parsed = JSON.parse(content);
-        const list = Array.isArray(parsed) ? parsed : parsed.items || parsed.action_items || [];
-        if (Array.isArray(list) && list.length > 0) {
-          extractedRaw = list;
+        const list = Array.isArray(parsed)
+          ? parsed
+          : Array.isArray(parsed.items)
+            ? parsed.items
+            : Array.isArray(parsed.action_items)
+              ? parsed.action_items
+              : parsed.description
+                ? [parsed]
+                : [];
+        if (list.length > 0) {
+          extractedRaw = list.filter((it: any) => it && typeof it.description === 'string' && it.description.trim().length > 0);
         }
+      } else {
+        const errText = await res.text().catch(() => '');
+        console.warn(`[LLM Service] OpenAI returned ${res.status}: ${errText}`);
       }
     } catch (err) {
       console.warn('[LLM Service] OpenAI call error, using semantic rule extractor:', err);
     }
   }
 
-  // If no LLM results, use semantic rule extractor
+  // If no LLM results, use enhanced semantic rule extractor
   if (extractedRaw.length === 0) {
     extractedRaw = runSemanticRuleExtraction(turns, rawTranscript);
   }
 
   // Map into typed ActionItem objects and link back to turns
-  const updatedTurns = [...turns];
+  const updatedTurns = turns.map((t) => ({ ...t }));
   const items: ActionItem[] = extractedRaw.map((raw, idx) => {
     const itemId = `item-${uuidv4().slice(0, 8)}`;
-    const assigneeName = raw.assignee && raw.assignee !== 'Unassigned' ? raw.assignee : 'Team Lead';
-    const initials = assigneeName
-      .split(' ')
-      .map((n) => n[0])
-      .join('')
-      .slice(0, 2)
-      .toUpperCase();
+
+    // Find matching turn to link quote, badge, and fallback speaker
+    const snippetLower = (raw.source_snippet || '').toLowerCase().trim();
+    const matchedTurn = updatedTurns.find(
+      (t) =>
+        snippetLower.length > 5 &&
+        (t.text.toLowerCase().includes(snippetLower.slice(0, 24)) ||
+          snippetLower.includes(t.text.toLowerCase().slice(0, 24)))
+    );
+
+    let assigneeName = (raw.assignee || '').trim();
+    if (!assigneeName || assigneeName.toLowerCase() === 'unassigned') {
+      assigneeName =
+        matchedTurn && !/^Speaker \d+$/i.test(matchedTurn.speaker.name)
+          ? matchedTurn.speaker.name
+          : matchedTurn?.speaker.name || 'Unassigned';
+    }
+
+    const initials =
+      assigneeName
+        .split(' ')
+        .filter(Boolean)
+        .map((n) => n[0])
+        .join('')
+        .slice(0, 2)
+        .toUpperCase() || 'UN';
 
     const colorClasses = [
       'bg-secondary text-on-secondary',
@@ -107,13 +147,7 @@ ${rawTranscript}`;
                 : 'bg-surface-container-high text-on-surface',
           };
 
-    // Find matching turn to link quote and badge
-    const snippetLower = (raw.source_snippet || '').toLowerCase();
-    const matchedTurn = updatedTurns.find(
-      (t) => snippetLower.length > 5 && t.text.toLowerCase().includes(snippetLower.slice(0, 20))
-    );
-
-    if (matchedTurn) {
+    if (matchedTurn && !matchedTurn.actionItem) {
       matchedTurn.actionItem = {
         number: idx + 1,
         confidence: raw.confidence || 95,
@@ -126,7 +160,7 @@ ${rawTranscript}`;
     return {
       id: itemId,
       meetingId,
-      description: raw.description,
+      description: raw.description.trim(),
       assigneeRaw: assigneeName,
       assignee: {
         name: assigneeName,
@@ -135,7 +169,7 @@ ${rawTranscript}`;
       },
       dueDate: raw.due_date || 'Next Sprint',
       sourceSnippet: raw.source_snippet,
-      timestamp: matchedTurn ? matchedTurn.timestamp : `0${idx + 2}:00`,
+      timestamp: matchedTurn ? matchedTurn.timestamp : `0${Math.min(idx + 1, 9)}:00`,
       status: 'pending',
       included: true,
       excluded: false,
@@ -152,94 +186,107 @@ ${rawTranscript}`;
 function runSemanticRuleExtraction(turns: TranscriptTurn[], rawText: string): ExtractedItemPayload[] {
   const results: ExtractedItemPayload[] = [];
 
-  const commitmentPatterns = [
-    {
-      regex: /(?:need to|must|should|fix)\s+([^.?!]+)/i,
-      action: 'Fix / Implement',
-    },
-    {
-      regex: /(?:can you own|please own|will own|take)\s+([^.?!]+)/i,
-      action: 'Own ticket',
-    },
-    {
-      regex: /(?:I will|I'll|will)\s+([^.?!]+)/i,
-      action: 'Action',
-    },
-    {
-      regex: /(?:make sure to|ensure|verify)\s+([^.?!]+)/i,
-      action: 'Verify & Update',
-    },
-    {
-      regex: /(?:coordinate|organize)\s+([^.?!]+)/i,
-      action: 'Coordinate',
-    },
+  const commitmentRegexes = [
+    /(?:^|\b)(?:I will|I'll|I can|let me|we need to|we should|we must|need to|have to|must|should|going to)\s+([^.?!;\n]+)/i,
+    /(?:^|\b)(?:can you|could you|please|make sure to|make sure you|ensure|verify|own|take care of|handle)\s+([^.?!;\n]+)/i,
+    /(?:^|\b)(?:will|to)\s+(fix|update|create|build|deploy|review|send|share|schedule|prepare|test|investigate|check|document|refactor|migrate|configure|set up)\s+([^.?!;\n]+)/i,
+    /(?:action item|todo|task|follow[- ]?up)[:\-\s]+([^.?!;\n]+)/i,
   ];
 
   const datePatterns = [
-    /(?:by|before|on)\s+(Thursday\s+(?:at\s+)?\d+\s*(?:PM|AM)?)/i,
-    /(?:by|before|on)\s+(Wednesday\s+(?:at\s+)?(?:noon|\d+\s*(?:PM|AM)?))/i,
-    /(?:by|before|on)\s+(Friday\s+(?:EOD|\d+\s*(?:PM|AM)?))/i,
-    /(?:by|before|on)\s+(tomorrow(?:\s+\d+\s*(?:AM|PM)?)?)/i,
-    /(?:by|before|on)\s+(next\s+(?:Tuesday|Monday|week))/i,
+    /(?:by|before|on|until)\s+(Thursday(?:\s+(?:at\s+)?\d+\s*(?:PM|AM))?)/i,
+    /(?:by|before|on|until)\s+(Wednesday(?:\s+(?:at\s+)?(?:noon|\d+\s*(?:PM|AM)?))?)/i,
+    /(?:by|before|on|until)\s+(Friday(?:\s+(?:EOD|\d+\s*(?:PM|AM)?))?)/i,
+    /(?:by|before|on|until)\s+(Monday|Tuesday|Saturday|Sunday)/i,
+    /(?:by|before|on|until)\s+(tomorrow(?:\s+\d+\s*(?:AM|PM)?)?|today|EOD|end of (?:day|week))/i,
+    /(?:by|before|on|until)\s+(next\s+(?:Monday|Tuesday|Wednesday|Thursday|Friday|week|sprint))/i,
   ];
 
-  turns.forEach((turn) => {
-    const text = turn.text;
-    for (const pat of commitmentPatterns) {
-      const match = text.match(pat.regex);
-      if (match && match[1].trim().length > 10) {
-        let taskPart = match[1].trim();
+  const speakerNames = Array.from(
+    new Set(turns.map((t) => t.speaker.name).filter((n) => n && !/^Speaker \d+$/i.test(n)))
+  );
 
-        // Extract due date if present
-        let foundDate = 'Next Sprint';
-        for (const datePat of datePatterns) {
-          const dMatch = text.match(datePat);
-          if (dMatch) {
-            foundDate = dMatch[1];
-            break;
-          }
-        }
+  const units =
+    turns.length > 0
+      ? turns
+      : rawText
+          .split(/\n+/)
+          .filter((l) => l.trim().length > 0)
+          .map((l, idx) => ({
+            id: idx + 1,
+            meetingId: '',
+            speaker: { name: 'Unassigned', initials: 'UN' },
+            timestamp: '00:00',
+            text: l,
+          }));
 
-        // Determine assignee dynamically from turn speakers
-        let assignee = turn.speaker.name;
-        const speakerNames = turns.map((t) => t.speaker.name).filter(Boolean);
-        const nameRegex = speakerNames.length > 0 ? new RegExp(`\\b(${speakerNames.map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})\\b`, 'i') : null;
-        const addressed = nameRegex ? text.match(nameRegex) : null;
-        if (text.toLowerCase().includes('can you') || text.toLowerCase().includes('make sure') || text.toLowerCase().includes('please')) {
-          if (addressed) {
-            assignee = addressed[1] || addressed[0];
-          }
-        }
+  for (const turn of units) {
+    // Split multi-sentence turns so multiple tasks in one turn are all captured
+    const sentences = turn.text.split(/(?<=[.?!])\s+|;\s+/).filter((s) => s.trim().length > 8);
 
-        // Clean description
-        let desc = taskPart.charAt(0).toUpperCase() + taskPart.slice(1);
-        if (desc.length > 85) {
-          desc = desc.slice(0, 85) + '...';
+    for (const sentence of sentences) {
+      let matchedText: string | null = null;
+      for (const regex of commitmentRegexes) {
+        const match = sentence.match(regex);
+        if (match) {
+          matchedText = (match[2] ? `${match[1]} ${match[2]}` : match[1]).trim();
+          break;
         }
+      }
 
-        // Avoid exact duplicate descriptions
-        if (!results.some((r) => r.description.toLowerCase().includes(desc.slice(0, 20).toLowerCase()))) {
-          results.push({
-            description: desc,
-            assignee,
-            due_date: foundDate,
-            source_snippet: text,
-            confidence: Math.floor(Math.random() * 8) + 92,
-          });
+      if (!matchedText || matchedText.length < 8) continue;
+
+      let foundDate = 'Next Sprint';
+      for (const datePat of datePatterns) {
+        const dMatch = sentence.match(datePat);
+        if (dMatch) {
+          foundDate = dMatch[1].trim();
+          break;
         }
-        break;
+      }
+
+      let assignee = turn.speaker.name || 'Unassigned';
+      // Check if another person is explicitly named in the sentence (e.g. "Sarah, can you..." or "Assign to Marcus")
+      const namedMatch = sentence.match(/\b([A-Z][a-z]{2,}(?:\s+[A-Z][a-z]{2,})?)\b(?:,?\s+(?:can you|could you|will|should|needs to|please)|(?:'s)?\s+(?:action|task))/);
+      if (namedMatch && namedMatch[1] && !/^(I|We|They|The|This|That|Please|Next|Monday|Tuesday|Wednesday|Thursday|Friday)$/.test(namedMatch[1])) {
+        assignee = namedMatch[1];
+      } else if (speakerNames.length > 0) {
+        const nameRegex = new RegExp(
+          `\\b(${speakerNames.map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})\\b`,
+          'i'
+        );
+        const addressed = sentence.match(nameRegex);
+        if (
+          addressed &&
+          /\b(can you|could you|please|make sure|assign|for)\b/i.test(sentence)
+        ) {
+          assignee = addressed[1];
+        }
+      }
+
+      let desc = matchedText.charAt(0).toUpperCase() + matchedText.slice(1);
+      if (desc.length > 110) desc = desc.slice(0, 110) + '...';
+
+      const key = desc.slice(0, 28).toLowerCase();
+      if (!results.some((r) => r.description.toLowerCase().slice(0, 28) === key)) {
+        results.push({
+          description: desc,
+          assignee,
+          due_date: foundDate,
+          source_snippet: sentence.trim(),
+          confidence: 90,
+        });
       }
     }
-  });
+  }
 
-  if (results.length === 0) {
-    // Fallback if no specific commitment pattern triggered
+  if (results.length === 0 && rawText.trim().length > 0) {
     results.push({
       description: 'Review and confirm meeting follow-ups',
       assignee: turns[0]?.speaker.name || 'Unassigned',
       due_date: 'Unspecified',
-      source_snippet: rawText.slice(0, 120),
-      confidence: 85,
+      source_snippet: rawText.slice(0, 140),
+      confidence: 80,
     });
   }
 

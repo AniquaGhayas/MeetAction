@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import { Sidebar } from '../components/dashboard/Sidebar';
 import { Header } from '../components/dashboard/Header';
-import { MetricCards } from '../components/dashboard/MetricCards';
 import { MeetingsTable } from '../components/dashboard/MeetingsTable';
 import { DispatchWidgets } from '../components/dashboard/DispatchWidgets';
 import { CaptureIngestView } from '../components/dashboard/CaptureIngestView';
@@ -26,7 +25,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   };
 
   const [currentTab, setCurrentTab] = useState(getInitialTab);
-  const [searchQuery, setSearchQuery] = useState('');
+  const [dateFilter, setDateFilter] = useState<'all' | 'today' | '7d' | '30d'>('all');
   const [selectedMeeting, setSelectedMeeting] = useState<{
     id: string;
     title: string;
@@ -82,11 +81,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
 
       <div className="pl-64">
         {/* Fixed Header */}
-        <Header
-          searchQuery={searchQuery}
-          onSearchChange={setSearchQuery}
-          onNotificationsClick={() => console.log('Notifications opened')}
-        />
+        <Header />
 
         {/* Main Content Area */}
         <main className="w-full pt-16 bg-surface min-h-screen">
@@ -143,19 +138,6 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   <div className="flex items-center gap-space-sm self-start sm:self-auto">
                     <button
                       type="button"
-                      className="inline-flex items-center gap-space-xs px-space-md py-2 rounded-lg bg-surface-container-lowest text-on-surface font-label-md text-label-md shadow-sm hover:bg-surface-container-low transition-colors cursor-pointer border border-surface-variant/40"
-                    >
-                      <span className="material-symbols-outlined text-[18px] text-secondary">
-                        calendar_today
-                      </span>
-                      <span>Filter by Date</span>
-                      <span className="material-symbols-outlined text-[16px] text-secondary">
-                        expand_more
-                      </span>
-                    </button>
-
-                    <button
-                      type="button"
                       onClick={handleNewMeeting}
                       className="inline-flex items-center gap-space-xs px-space-md py-2 rounded-lg bg-primary hover:bg-primary-container text-on-primary font-label-md text-label-md shadow-sm transition-all transform active:scale-95 cursor-pointer"
                     >
@@ -165,11 +147,10 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   </div>
                 </div>
 
-                {/* 3 KPI Overview Cards */}
-                <MetricCards />
-
-                {/* Recorded Meetings Table with Search & Status Filters */}
+                {/* Recorded Meetings Table with Search, Date & Status Filters */}
                 <MeetingsTable
+                  dateFilter={dateFilter}
+                  onDateFilterChange={setDateFilter}
                   onReviewMeeting={handleReviewMeeting}
                   onViewSummary={handleViewSummary}
                 />

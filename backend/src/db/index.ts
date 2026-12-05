@@ -1,242 +1,583 @@
-import fs from 'fs';
-import path from 'path';
+import { PrismaClient } from '@prisma/client';
 import { config } from '../config';
-import { Meeting, ActionItem, TranscriptTurn, Integration, User } from '../types';
+import {
+  Meeting,
+  ActionItem,
+  TranscriptTurn,
+  Integration,
+  User,
+  AssigneeInfo,
+  DestinationInfo,
+  SourceType,
+  MeetingStatus,
+  ItemStatus,
+} from '../types';
 import { encryptToken, decryptToken, hashPassword } from '../utils/security';
 
-interface DatabaseSchema {
-  users: Record<string, User>;
-  meetings: Record<string, Meeting>;
-  actionItems: Record<string, ActionItem>;
-  transcriptTurns: Record<string, TranscriptTurn[]>;
-  integrations: Record<string, Integration[]>;
+const prisma = new PrismaClient();
+
+function mapUser(row: {
+  id: string;
+  email: string;
+  name: string | null;
+  passwordHash: string;
+  createdAt: Date;
+}): User {
+  return {
+    id: row.id,
+    email: row.email,
+    name: row.name ?? undefined,
+    passwordHash: row.passwordHash,
+    createdAt: row.createdAt.toISOString(),
+  };
 }
 
-const dbFilePath = path.join(config.dataDir, 'store.json');
+function mapMeeting(row: {
+  id: string;
+  userId: string;
+  title: string;
+  sourceType: string;
+  rawTranscript: string;
+  audioFileUrl: string | null;
+  status: string;
+  destination: string | null;
+  duration: string | null;
+  tickets: string[];
+  actionItemsCount: number;
+  createdAt: Date;
+  updatedAt: Date;
+}): Meeting {
+  return {
+    id: row.id,
+    userId: row.userId,
+    title: row.title,
+    sourceType: row.sourceType as SourceType,
+    rawTranscript: row.rawTranscript,
+    audioFileUrl: row.audioFileUrl ?? undefined,
+    status: row.status as MeetingStatus,
+    destination: row.destination ?? undefined,
+    duration: row.duration ?? undefined,
+    tickets: row.tickets,
+    actionItemsCount: row.actionItemsCount,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+  };
+}
+
+function buildDefaultAssignee(raw?: string | null): AssigneeInfo {
+  const name = raw || 'Unassigned';
+  const initials = name
+    .split(' ')
+    .filter(Boolean)
+    .map((p) => p[0])
+    .join('')
+    .slice(0, 2)
+    .toUpperCase() || 'UN';
+  return { name, initials };
+}
+
+function buildDefaultDestination(): DestinationInfo {
+  return {
+    icon: 'task_alt',
+    label: 'Jira: Core / Task',
+    colorClass: 'bg-surface-container-high text-on-surface',
+  };
+}
+
+function mapActionItem(row: {
+  id: string;
+  meetingId: string;
+  description: string;
+  assigneeRaw: string | null;
+  assigneeResolvedId: string | null;
+  assigneeJson: unknown;
+  dueDate: string;
+  sourceSnippet: string | null;
+  timestamp: string | null;
+  status: string;
+  included: boolean;
+  excluded: boolean;
+  confidence: number;
+  destinationJson: unknown;
+  pushedTo: string | null;
+  externalId: string | null;
+  externalUrl: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+}): ActionItem {
+  return {
+    id: row.id,
+    meetingId: row.meetingId,
+    description: row.description,
+    assigneeRaw: row.assigneeRaw ?? undefined,
+    assigneeResolvedId: row.assigneeResolvedId ?? undefined,
+    assignee: (row.assigneeJson as AssigneeInfo) || buildDefaultAssignee(row.assigneeRaw),
+    dueDate: row.dueDate,
+    sourceSnippet: row.sourceSnippet ?? undefined,
+    timestamp: row.timestamp ?? undefined,
+    status: row.status as ItemStatus,
+    included: row.included,
+    excluded: row.excluded,
+    confidence: row.confidence,
+    destination: (row.destinationJson as DestinationInfo) || buildDefaultDestination(),
+    pushedTo: (row.pushedTo as 'jira' | 'trello' | null) ?? null,
+    externalId: row.externalId ?? undefined,
+    externalUrl: row.externalUrl ?? undefined,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+  };
+}
+
+function mapIntegration(row: {
+  id: string;
+  userId: string;
+  provider: string;
+  connected: boolean;
+  accessToken: string | null;
+  refreshToken: string | null;
+  instanceUrl: string | null;
+  apiKey: string | null;
+  connectedAt: Date | null;
+}): Integration {
+  return {
+    id: row.id,
+    userId: row.userId,
+    provider: row.provider as 'jira' | 'trello',
+    connected: row.connected,
+    instanceUrl: row.instanceUrl ?? undefined,
+    apiKey: row.apiKey ? decryptToken(row.apiKey) : undefined,
+    accessToken: row.accessToken ? decryptToken(row.accessToken) : undefined,
+    refreshToken: row.refreshToken ? decryptToken(row.refreshToken) : undefined,
+    connectedAt: row.connectedAt?.toISOString(),
+  };
+}
 
 class Database {
-  private data: DatabaseSchema = {
-    users: {},
-    meetings: {},
-    actionItems: {},
-    transcriptTurns: {},
-    integrations: {},
-  };
+  public readonly client = prisma;
 
-  constructor() {
-    this.init();
+  async connect(): Promise<void> {
+    await prisma.$connect();
+    await this.seedInitialData();
   }
 
-  private init() {
+  async disconnect(): Promise<void> {
+    await prisma.$disconnect();
+  }
+
+  async seedInitialData(): Promise<void> {
     try {
-      if (!fs.existsSync(config.dataDir)) {
-        fs.mkdirSync(config.dataDir, { recursive: true });
+      const existingDefault = await prisma.user.findUnique({
+        where: { id: 'default_user' },
+      });
+
+      if (!existingDefault) {
+        await prisma.user.create({
+          data: {
+            id: 'default_user',
+            email: 'aniquaghayas60@gmail.com',
+            name: 'Aniqua Ghayas',
+            passwordHash: hashPassword('password123'),
+          },
+        });
       }
 
-      if (fs.existsSync(dbFilePath)) {
-        const raw = fs.readFileSync(dbFilePath, 'utf-8');
-        this.data = JSON.parse(raw);
-      } else {
-        this.seedInitialData();
-        this.persist();
+      const existingIntegrations = await prisma.integration.findMany({
+        where: { userId: 'default_user' },
+      });
+
+      if (existingIntegrations.length === 0) {
+        const now = new Date();
+        await prisma.integration.createMany({
+          data: [
+            {
+              id: 'int-default_user-jira',
+              userId: 'default_user',
+              provider: 'jira',
+              connected: !!(config.jira.clientId && config.jira.clientSecret),
+              instanceUrl: config.jira.instanceUrl || '',
+              connectedAt: now,
+            },
+            {
+              id: 'int-default_user-trello',
+              userId: 'default_user',
+              provider: 'trello',
+              connected: !!(config.trello.apiKey && config.trello.apiSecret),
+              apiKey: config.trello.apiKey ? encryptToken(config.trello.apiKey) : '',
+              connectedAt: now,
+            },
+          ],
+          skipDuplicates: true,
+        });
       }
-    } catch (err) {
-      console.error('Failed to initialize database, loading defaults:', err);
-      this.seedInitialData();
+    } catch (err: any) {
+      console.warn('[Database] Initial seed skipped (PostgreSQL unreachable or not migrated yet):', err.message);
     }
   }
 
-  private persist() {
-    try {
-      fs.writeFileSync(dbFilePath, JSON.stringify(this.data, null, 2), 'utf-8');
-    } catch (err) {
-      console.error('Failed to persist database:', err);
-    }
-  }
-
-  private seedInitialData() {
-    this.data.users = this.data.users || {};
-    this.data.meetings = this.data.meetings || {};
-    this.data.actionItems = this.data.actionItems || {};
-    this.data.transcriptTurns = this.data.transcriptTurns || {};
-    this.data.integrations = this.data.integrations || {};
-
-    const now = new Date().toISOString();
-
-    // Seed default user if not exists
-    if (!this.data.users['default_user']) {
-      this.data.users['default_user'] = {
-        id: 'default_user',
-        email: 'user@meetaction.local',
-        name: 'Workspace User',
-        passwordHash: hashPassword('password123'),
-        createdAt: now,
-      };
-    }
-
-    if (!this.data.integrations['default_user']) {
-      this.data.integrations['default_user'] = [
-        {
-          id: 'int-jira',
-          userId: 'default_user',
-          provider: 'jira',
-          connected: !!(config.jira.clientId && config.jira.clientSecret),
-          instanceUrl: config.jira.instanceUrl || '',
-          connectedAt: now,
-        },
-        {
-          id: 'int-trello',
-          userId: 'default_user',
-          provider: 'trello',
-          connected: !!(config.trello.apiKey && config.trello.apiSecret),
-          apiKey: config.trello.apiKey || '',
-          connectedAt: now,
-        },
-      ];
+  private async ensureUserExists(userId: string): Promise<void> {
+    if (userId === 'default_user') {
+      const existing = await prisma.user.findUnique({ where: { id: 'default_user' } });
+      if (!existing) {
+        await prisma.user.create({
+          data: {
+            id: 'default_user',
+            email: 'aniquaghayas60@gmail.com',
+            name: 'Aniqua Ghayas',
+            passwordHash: hashPassword('password123'),
+          },
+        });
+      }
     }
   }
 
   // Users
-  getUserByEmail(email: string): User | null {
+  async getUserByEmail(email: string): Promise<User | null> {
     if (!email) return null;
-    const clean = email.trim().toLowerCase();
-    return Object.values(this.data.users || {}).find((u) => u.email.toLowerCase() === clean) || null;
+    const row = await prisma.user.findUnique({
+      where: { email: email.trim().toLowerCase() },
+    });
+    return row ? mapUser(row) : null;
   }
 
-  getUserById(id: string): User | null {
-    return (this.data.users || {})[id] || null;
+  async getUserById(id: string): Promise<User | null> {
+    const row = await prisma.user.findUnique({ where: { id } });
+    return row ? mapUser(row) : null;
   }
 
-  saveUser(user: User): User {
-    this.data.users = this.data.users || {};
-    this.data.users[user.id] = user;
-    this.persist();
-    return user;
+  async saveUser(user: User): Promise<User> {
+    const row = await prisma.user.upsert({
+      where: { id: user.id },
+      update: {
+        email: user.email.trim().toLowerCase(),
+        name: user.name ?? null,
+        passwordHash: user.passwordHash,
+      },
+      create: {
+        id: user.id,
+        email: user.email.trim().toLowerCase(),
+        name: user.name ?? null,
+        passwordHash: user.passwordHash,
+        createdAt: user.createdAt ? new Date(user.createdAt) : new Date(),
+      },
+    });
+    return mapUser(row);
   }
 
   // Meetings
-  getMeeting(id: string): Meeting | null {
-    return this.data.meetings[id] || null;
+  async getMeeting(id: string): Promise<Meeting | null> {
+    const row = await prisma.meeting.findUnique({ where: { id } });
+    return row ? mapMeeting(row) : null;
   }
 
-  getAllMeetings(): Meeting[] {
-    return Object.values(this.data.meetings).sort(
-      (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-    );
+  async getAllMeetings(userId?: string): Promise<Meeting[]> {
+    const rows = await prisma.meeting.findMany({
+      where: userId ? { userId } : undefined,
+      orderBy: { createdAt: 'desc' },
+    });
+    return rows.map(mapMeeting);
   }
 
-  saveMeeting(meeting: Meeting): Meeting {
-    this.data.meetings[meeting.id] = meeting;
-    this.persist();
-    return meeting;
+  async saveMeeting(meeting: Meeting): Promise<Meeting> {
+    await this.ensureUserExists(meeting.userId);
+    const row = await prisma.meeting.upsert({
+      where: { id: meeting.id },
+      update: {
+        title: meeting.title,
+        sourceType: meeting.sourceType,
+        rawTranscript: meeting.rawTranscript,
+        audioFileUrl: meeting.audioFileUrl ?? null,
+        status: meeting.status,
+        destination: meeting.destination ?? null,
+        duration: meeting.duration ?? null,
+        tickets: meeting.tickets ?? [],
+        actionItemsCount: meeting.actionItemsCount ?? 0,
+      },
+      create: {
+        id: meeting.id,
+        userId: meeting.userId,
+        title: meeting.title,
+        sourceType: meeting.sourceType,
+        rawTranscript: meeting.rawTranscript,
+        audioFileUrl: meeting.audioFileUrl ?? null,
+        status: meeting.status,
+        destination: meeting.destination ?? null,
+        duration: meeting.duration ?? null,
+        tickets: meeting.tickets ?? [],
+        actionItemsCount: meeting.actionItemsCount ?? 0,
+        createdAt: meeting.createdAt ? new Date(meeting.createdAt) : new Date(),
+      },
+    });
+    return mapMeeting(row);
   }
 
-  updateMeeting(id: string, updates: Partial<Meeting>): Meeting | null {
-    const meeting = this.data.meetings[id];
-    if (!meeting) return null;
-    const updated = { ...meeting, ...updates, updatedAt: new Date().toISOString() };
-    this.data.meetings[id] = updated;
-    this.persist();
-    return updated;
+  async updateMeeting(id: string, updates: Partial<Meeting>): Promise<Meeting | null> {
+    const existing = await prisma.meeting.findUnique({ where: { id } });
+    if (!existing) return null;
+
+    const row = await prisma.meeting.update({
+      where: { id },
+      data: {
+        title: updates.title,
+        sourceType: updates.sourceType,
+        rawTranscript: updates.rawTranscript,
+        audioFileUrl: updates.audioFileUrl,
+        status: updates.status,
+        destination: updates.destination,
+        duration: updates.duration,
+        tickets: updates.tickets,
+        actionItemsCount: updates.actionItemsCount,
+      },
+    });
+    return mapMeeting(row);
+  }
+
+  async deleteMeeting(id: string): Promise<boolean> {
+    const existing = await prisma.meeting.findUnique({ where: { id } });
+    if (!existing) return false;
+    await prisma.meeting.delete({ where: { id } });
+    return true;
   }
 
   // Action Items
-  getActionItem(id: string): ActionItem | null {
-    return this.data.actionItems[id] || null;
+  async getActionItem(id: string): Promise<ActionItem | null> {
+    const row = await prisma.actionItem.findUnique({ where: { id } });
+    return row ? mapActionItem(row) : null;
   }
 
-  getActionItemsByMeetingId(meetingId: string): ActionItem[] {
-    return Object.values(this.data.actionItems).filter((it) => it.meetingId === meetingId);
-  }
-
-  saveActionItem(item: ActionItem): ActionItem {
-    this.data.actionItems[item.id] = item;
-    // update count on meeting
-    const count = this.getActionItemsByMeetingId(item.meetingId).length;
-    if (this.data.meetings[item.meetingId]) {
-      this.data.meetings[item.meetingId].actionItemsCount = count;
-    }
-    this.persist();
-    return item;
-  }
-
-  saveActionItems(items: ActionItem[]): ActionItem[] {
-    items.forEach((item) => {
-      this.data.actionItems[item.id] = item;
+  async getActionItemsByMeetingId(meetingId: string): Promise<ActionItem[]> {
+    const rows = await prisma.actionItem.findMany({
+      where: { meetingId },
+      orderBy: { createdAt: 'asc' },
     });
-    if (items.length > 0) {
-      const meetingId = items[0].meetingId;
-      const count = this.getActionItemsByMeetingId(meetingId).length;
-      if (this.data.meetings[meetingId]) {
-        this.data.meetings[meetingId].actionItemsCount = count;
-      }
-    }
-    this.persist();
-    return items;
+    return rows.map(mapActionItem);
   }
 
-  updateActionItem(id: string, updates: Partial<ActionItem>): ActionItem | null {
-    const item = this.data.actionItems[id];
-    if (!item) return null;
-    const updated = { ...item, ...updates, updatedAt: new Date().toISOString() };
-    this.data.actionItems[id] = updated;
-    this.persist();
-    return updated;
+  async saveActionItem(item: ActionItem): Promise<ActionItem> {
+    const row = await prisma.actionItem.upsert({
+      where: { id: item.id },
+      update: {
+        description: item.description,
+        assigneeRaw: item.assigneeRaw ?? null,
+        assigneeResolvedId: item.assigneeResolvedId ?? null,
+        assigneeJson: item.assignee as any,
+        dueDate: item.dueDate,
+        sourceSnippet: item.sourceSnippet ?? null,
+        timestamp: item.timestamp ?? null,
+        status: item.status,
+        included: item.included,
+        excluded: item.excluded,
+        confidence: item.confidence,
+        destinationJson: item.destination as any,
+        pushedTo: item.pushedTo ?? null,
+        externalId: item.externalId ?? null,
+        externalUrl: item.externalUrl ?? null,
+      },
+      create: {
+        id: item.id,
+        meetingId: item.meetingId,
+        description: item.description,
+        assigneeRaw: item.assigneeRaw ?? null,
+        assigneeResolvedId: item.assigneeResolvedId ?? null,
+        assigneeJson: item.assignee as any,
+        dueDate: item.dueDate,
+        sourceSnippet: item.sourceSnippet ?? null,
+        timestamp: item.timestamp ?? null,
+        status: item.status,
+        included: item.included,
+        excluded: item.excluded,
+        confidence: item.confidence,
+        destinationJson: item.destination as any,
+        pushedTo: item.pushedTo ?? null,
+        externalId: item.externalId ?? null,
+        externalUrl: item.externalUrl ?? null,
+        createdAt: item.createdAt ? new Date(item.createdAt) : new Date(),
+      },
+    });
+
+    const count = await prisma.actionItem.count({ where: { meetingId: item.meetingId } });
+    await prisma.meeting.updateMany({
+      where: { id: item.meetingId },
+      data: { actionItemsCount: count },
+    });
+
+    return mapActionItem(row);
   }
 
-  deleteActionItem(id: string): boolean {
-    if (!this.data.actionItems[id]) return false;
-    const meetingId = this.data.actionItems[id].meetingId;
-    delete this.data.actionItems[id];
-    if (this.data.meetings[meetingId]) {
-      this.data.meetings[meetingId].actionItemsCount = this.getActionItemsByMeetingId(meetingId).length;
+  async saveActionItems(items: ActionItem[]): Promise<ActionItem[]> {
+    if (items.length === 0) return [];
+    const saved: ActionItem[] = [];
+    for (const item of items) {
+      saved.push(await this.saveActionItem(item));
     }
-    this.persist();
+    return saved;
+  }
+
+  async updateActionItem(id: string, updates: Partial<ActionItem>): Promise<ActionItem | null> {
+    const existing = await prisma.actionItem.findUnique({ where: { id } });
+    if (!existing) return null;
+
+    const row = await prisma.actionItem.update({
+      where: { id },
+      data: {
+        description: updates.description,
+        assigneeRaw: updates.assigneeRaw,
+        assigneeResolvedId: updates.assigneeResolvedId,
+        assigneeJson: updates.assignee ? (updates.assignee as any) : undefined,
+        dueDate: updates.dueDate,
+        sourceSnippet: updates.sourceSnippet,
+        timestamp: updates.timestamp,
+        status: updates.status,
+        included: updates.included,
+        excluded: updates.excluded,
+        confidence: updates.confidence,
+        destinationJson: updates.destination ? (updates.destination as any) : undefined,
+        pushedTo: updates.pushedTo,
+        externalId: updates.externalId,
+        externalUrl: updates.externalUrl,
+      },
+    });
+    return mapActionItem(row);
+  }
+
+  async deleteActionItem(id: string): Promise<boolean> {
+    const existing = await prisma.actionItem.findUnique({ where: { id } });
+    if (!existing) return false;
+
+    await prisma.actionItem.delete({ where: { id } });
+    const count = await prisma.actionItem.count({ where: { meetingId: existing.meetingId } });
+    await prisma.meeting.updateMany({
+      where: { id: existing.meetingId },
+      data: { actionItemsCount: count },
+    });
     return true;
   }
 
   // Transcript Turns
-  getTurnsByMeetingId(meetingId: string): TranscriptTurn[] {
-    return this.data.transcriptTurns[meetingId] || [];
-  }
-
-  saveTurns(meetingId: string, turns: TranscriptTurn[]): TranscriptTurn[] {
-    this.data.transcriptTurns[meetingId] = turns;
-    this.persist();
-    return turns;
-  }
-
-  // Integrations with AES-256 Token Encryption at rest (FR27)
-  getIntegrations(userId: string = 'default_user'): Integration[] {
-    const rawList = this.data.integrations[userId] || [];
-    return rawList.map((item) => ({
-      ...item,
-      apiKey: item.apiKey ? decryptToken(item.apiKey) : undefined,
-      accessToken: item.accessToken ? decryptToken(item.accessToken) : undefined,
-      refreshToken: item.refreshToken ? decryptToken(item.refreshToken) : undefined,
+  async getTurnsByMeetingId(meetingId: string): Promise<TranscriptTurn[]> {
+    const rows = await prisma.transcriptTurn.findMany({
+      where: { meetingId },
+      orderBy: { turnIndex: 'asc' },
+    });
+    return rows.map((row) => ({
+      id: row.turnIndex,
+      meetingId: row.meetingId,
+      speaker: row.speakerJson as TranscriptTurn['speaker'],
+      timestamp: row.timestamp,
+      text: row.text,
+      actionItem: (row.actionItemJson as TranscriptTurn['actionItem']) ?? undefined,
     }));
   }
 
-  saveIntegration(integration: Integration): Integration {
-    const userInts = this.data.integrations[integration.userId] || [];
-    const idx = userInts.findIndex((i) => i.provider === integration.provider);
+  async saveTurns(meetingId: string, turns: TranscriptTurn[]): Promise<TranscriptTurn[]> {
+    await prisma.$transaction([
+      prisma.transcriptTurn.deleteMany({ where: { meetingId } }),
+      prisma.transcriptTurn.createMany({
+        data: turns.map((turn, idx) => ({
+          turnIndex: turn.id ?? idx + 1,
+          meetingId,
+          speakerJson: turn.speaker as any,
+          timestamp: turn.timestamp,
+          text: turn.text,
+          actionItemJson: turn.actionItem ? (turn.actionItem as any) : undefined,
+        })),
+      }),
+    ]);
+    return turns;
+  }
 
-    // Encrypt sensitive credential tokens before writing to storage
-    const encryptedIntegration: Integration = {
-      ...integration,
-      apiKey: integration.apiKey ? encryptToken(integration.apiKey) : undefined,
-      accessToken: integration.accessToken ? encryptToken(integration.accessToken) : undefined,
-      refreshToken: integration.refreshToken ? encryptToken(integration.refreshToken) : undefined,
+  async updateTurnSpeaker(
+    meetingId: string,
+    turnIndex: number,
+    speakerName: string
+  ): Promise<TranscriptTurn | null> {
+    const existing = await prisma.transcriptTurn.findFirst({
+      where: { meetingId, turnIndex },
+    });
+    if (!existing) return null;
+
+    const cleanName = speakerName.trim() || 'Speaker';
+    const initials =
+      cleanName
+        .split(' ')
+        .filter(Boolean)
+        .map((p) => p[0])
+        .join('')
+        .slice(0, 2)
+        .toUpperCase() || 'SP';
+    const prevSpeaker = (existing.speakerJson as TranscriptTurn['speaker']) || {
+      name: cleanName,
+      initials,
+    };
+    const updatedSpeaker = {
+      ...prevSpeaker,
+      name: cleanName,
+      initials,
     };
 
-    if (idx >= 0) {
-      userInts[idx] = encryptedIntegration;
-    } else {
-      userInts.push(encryptedIntegration);
-    }
-    this.data.integrations[integration.userId] = userInts;
-    this.persist();
-    return integration;
+    const updated = await prisma.transcriptTurn.update({
+      where: { id: existing.id },
+      data: { speakerJson: updatedSpeaker as any },
+    });
+
+    return {
+      id: updated.turnIndex,
+      meetingId: updated.meetingId,
+      speaker: updated.speakerJson as TranscriptTurn['speaker'],
+      timestamp: updated.timestamp,
+      text: updated.text,
+      actionItem: (updated.actionItemJson as TranscriptTurn['actionItem']) ?? undefined,
+    };
+  }
+
+  // Integrations with AES-256 Token Encryption at rest (FR27)
+  async getIntegrations(userId: string = 'default_user'): Promise<Integration[]> {
+    const rows = await prisma.integration.findMany({
+      where: { userId },
+      orderBy: { provider: 'asc' },
+    });
+    return rows.map(mapIntegration);
+  }
+
+  async saveIntegration(integration: Integration): Promise<Integration> {
+    await this.ensureUserExists(integration.userId);
+
+    const encryptedApiKey = integration.apiKey ? encryptToken(integration.apiKey) : null;
+    const encryptedAccessToken = integration.accessToken
+      ? encryptToken(integration.accessToken)
+      : null;
+    const encryptedRefreshToken = integration.refreshToken
+      ? encryptToken(integration.refreshToken)
+      : null;
+
+    const row = await prisma.integration.upsert({
+      where: {
+        userId_provider: {
+          userId: integration.userId,
+          provider: integration.provider,
+        },
+      },
+      update: {
+        connected: integration.connected,
+        instanceUrl: integration.instanceUrl ?? null,
+        apiKey: encryptedApiKey,
+        accessToken: encryptedAccessToken,
+        refreshToken: encryptedRefreshToken,
+        connectedAt: integration.connectedAt ? new Date(integration.connectedAt) : new Date(),
+      },
+      create: {
+        id: integration.id || `int-${integration.userId}-${integration.provider}`,
+        userId: integration.userId,
+        provider: integration.provider,
+        connected: integration.connected,
+        instanceUrl: integration.instanceUrl ?? null,
+        apiKey: encryptedApiKey,
+        accessToken: encryptedAccessToken,
+        refreshToken: encryptedRefreshToken,
+        connectedAt: integration.connectedAt ? new Date(integration.connectedAt) : new Date(),
+      },
+    });
+
+    return mapIntegration(row);
   }
 }
 

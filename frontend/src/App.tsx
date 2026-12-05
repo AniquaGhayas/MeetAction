@@ -1,22 +1,28 @@
 import { useState, useEffect } from 'react';
 import { LoginPage } from './pages/LoginPage';
 import { DashboardPage } from './pages/DashboardPage';
+import { apiClient, authToken } from './api/client';
 
 type AppScreen = 'login' | 'dashboard';
 
 function App() {
   const [screen, setScreen] = useState<AppScreen>(() => {
-    const hash = window.location.hash.toLowerCase();
-    if (hash === '#login') return 'login';
-    // If user has a dashboard route or hash is present, or defaults to dashboard
-    if (
-      hash === '#dashboard' ||
-      hash === '#transcript-review' ||
-      hash === '#capture-and-ingest' ||
-      hash === '#integrations-and-settings'
-    ) {
-      return 'dashboard';
+    const hash = window.location.hash;
+    const queryIdx = hash.indexOf('?');
+    if (queryIdx !== -1) {
+      const params = new URLSearchParams(hash.slice(queryIdx + 1));
+      const oauthToken = params.get('token');
+      if (oauthToken) {
+        authToken.set(oauthToken);
+        params.delete('token');
+        const cleanHash = hash.slice(0, queryIdx) + (params.toString() ? `?${params.toString()}` : '');
+        window.history.replaceState(null, '', cleanHash || '#dashboard');
+      }
     }
+
+    const lowerHash = window.location.hash.toLowerCase();
+    if (lowerHash === '#login') return 'login';
+    if (!authToken.get()) return 'login';
     return 'dashboard';
   });
 
@@ -44,6 +50,7 @@ function App() {
   };
 
   const handleSignOut = () => {
+    apiClient.logout();
     setScreen('login');
     window.location.hash = 'login';
   };
