@@ -108,6 +108,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               meetingTitle={selectedMeeting?.title}
               meetingDate={selectedMeeting?.date}
               onBackToDashboard={() => handleTabChange('dashboard')}
+              onOpenIntegrations={() => handleTabChange('integrations-and-settings')}
               onPushItems={(items) => {
                 console.log('Action items pushed:', items);
               }}

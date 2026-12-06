@@ -38,6 +38,7 @@ interface TranscriptReviewViewProps {
   meetingTitle?: string;
   meetingDate?: string;
   onBackToDashboard?: () => void;
+  onOpenIntegrations?: () => void;
   onPushItems?: (items: ActionItem[]) => void;
 }
 
@@ -74,6 +75,7 @@ export const TranscriptReviewView: React.FC<TranscriptReviewViewProps> = ({
   meetingTitle,
   meetingDate,
   onBackToDashboard,
+  onOpenIntegrations,
   onPushItems,
 }) => {
   const [actionItems, setActionItems] = useState<ActionItem[]>([]);
@@ -593,8 +595,18 @@ export const TranscriptReviewView: React.FC<TranscriptReviewViewProps> = ({
         </div>
 
         {pushError && (
-          <div className="p-space-md bg-error/10 border border-error/30 rounded-xl text-error font-body-sm text-body-sm">
-            {pushError}
+          <div className="p-space-md bg-error/10 border border-error/30 rounded-xl text-error font-body-sm text-body-sm flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <span>{pushError}</span>
+            {onOpenIntegrations && (
+              <button
+                type="button"
+                onClick={onOpenIntegrations}
+                className="self-start sm:self-auto px-3 py-1.5 rounded-lg bg-primary text-on-primary font-label-sm text-label-sm font-semibold hover:bg-primary-container transition-colors cursor-pointer shrink-0 inline-flex items-center gap-1"
+              >
+                <span>Open Integrations &amp; Settings</span>
+                <span className="material-symbols-outlined text-[16px]">arrow_forward</span>
+              </button>
+            )}
           </div>
         )}
 

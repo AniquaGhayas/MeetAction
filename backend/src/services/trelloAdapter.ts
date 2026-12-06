@@ -1,4 +1,3 @@
-import { config } from '../config';
 import { db } from '../db';
 import { ActionItem } from '../types';
 import { matchCollaborator } from '../utils/assigneeMatcher';
@@ -35,8 +34,12 @@ export class TrelloAdapter {
     const integrations = await db.getIntegrations(userId);
     const trelloInt = integrations.find((i) => i.provider === 'trello');
 
-    const apiKey = (trelloInt?.apiKey || config.trello.apiKey || '').trim();
-    const token = (trelloInt?.accessToken || config.trello.apiSecret || '').trim();
+    if (!trelloInt || !trelloInt.connected) {
+      return { apiKey: '', token: '' };
+    }
+
+    const apiKey = (trelloInt.apiKey || '').trim();
+    const token = (trelloInt.accessToken || '').trim();
     return { apiKey, token };
   }
 
