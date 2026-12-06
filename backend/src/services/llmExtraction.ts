@@ -36,15 +36,24 @@ export async function extractActionItems(
       ? turns.map((t) => `[${t.timestamp}] ${t.speaker.name}: ${t.text}`).join('\n')
       : rawTranscript;
 
-  const extractionPrompt = `You are an expert executive assistant and technical project manager.
-Analyze the following meeting transcript (which may come from spoken audio, video captions, a PDF/DOCX document, or raw notes) and extract EVERY SINGLE action item, task, commitment, follow-up, deliverable, investigation, or next step — do NOT skip minor tasks or merge separate tasks together.
+  const extractionPrompt = `You are a precise technical project manager.
+Analyze the following meeting transcript (from spoken audio, video captions, a PDF/DOCX document, or notes) and extract ONLY genuine, actionable tasks, commitments, follow-ups, and deliverables that require work after the meeting.
+
+STRICT FILTERING RULES:
+- DO extract: clear future commitments ("I'll update...", "I will send..."), explicit delegations ("Marcus, can you test..."), required fixes/deliverables, and scheduled follow-up actions.
+- DO NOT extract:
+  1. Past completed work or status updates (e.g., "I already pushed that", "We fixed the bug yesterday").
+  2. Greetings, small talk, or meeting-navigation phrases (e.g., "Thanks everyone", "Can you hear me?", "Let's move to the next slide").
+  3. General opinions, facts, or problem descriptions without a commitment to act (e.g., "The dashboard looks clean", "Render sleeps after 15 minutes").
+  4. Vague hypothetical ideas with no owner or decision ("Maybe someday we could rewrite it").
+- Keep distinct tasks separate rather than merging unrelated tasks, and only include items with confidence >= 70.
 
 Return ONLY a valid JSON object with an "items" array matching this exact schema:
 {
   "items": [
     {
-      "description": "Clear, specific imperative action item (e.g., Update staging Redis eviction policy before load testing)",
-      "assignee": "Exact person/speaker name responsible. Rules: (1) If the speaker says 'I will / I'll / I can / Let me...', assign that speaker's name. (2) If someone delegates ('Sarah, please...', 'Alex should...'), assign that named person. (3) If a speaker introduced themselves ('This is Aniqua'), use their real name. (4) Only use 'Unassigned' if truly no person can be inferred.",
+      "description": "Clear, concise imperative action item (e.g., Fix Trello board list selector)",
+      "assignee": "Exact person/speaker name responsible. (1) If the speaker says 'I will / I'll / I can / Let me...', assign that speaker's name. (2) If someone delegates ('Sarah, please...'), assign that named person. (3) If a speaker introduced themselves ('This is Aniqua'), use their real name. (4) Only use 'Unassigned' if truly no person can be inferred.",
       "due_date": "Mentioned deadline (e.g., 'Thursday 2 PM', 'Friday EOD', 'Oct 24, 2024', or 'Next Sprint' if unspecified)",
       "source_snippet": "Exact quote from the transcript supporting this task",
       "confidence": 95
@@ -299,7 +308,11 @@ function parseLlmJson(content: string): ExtractedItemPayload[] {
             ? [parsed]
             : [];
     return list.filter(
-      (it: any) => it && typeof it.description === 'string' && it.description.trim().length > 0
+      (it: any) =>
+        it &&
+        typeof it.description === 'string' &&
+        it.description.trim().length > 0 &&
+        (typeof it.confidence !== 'number' || it.confidence >= 70)
     );
   } catch {
     return [];
@@ -410,6 +423,15 @@ export function runSemanticRuleExtraction(
       .filter((s) => s.length > 6);
 
     for (const clause of clauses) {
+      // Skip non-actionable chatter, past-tense status updates, and meeting navigation phrases
+      if (
+        /\b(already|yesterday|last week|was fixed|was deployed|have already|can you hear|can you see my screen|move to the next|next slide|let's start|let's begin|let's wrap up|thank you|thanks everyone)\b/i.test(
+          clause
+        )
+      ) {
+        continue;
+      }
+
       let matchedText: string | null = null;
       let explicitAssignee: string | null = null;
       let confidence = 88;
