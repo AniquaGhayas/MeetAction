@@ -6,7 +6,7 @@ import meetingRoutes from './routes/meetingRoutes';
 import itemRoutes from './routes/itemRoutes';
 import pushRoutes from './routes/pushRoutes';
 import integrationRoutes from './routes/integrationRoutes';
-import { authenticate } from './middleware/auth';
+import { authenticate, requireAuth } from './middleware/auth';
 import { itemController } from './controllers/itemController';
 import { meetingController } from './controllers/meetingController';
 import { integrationController } from './controllers/integrationController';
@@ -43,29 +43,29 @@ app.get('/api/health', (_req, res) => {
   });
 });
 
-// Stats endpoint
-app.get('/api/stats', meetingController.getStats);
+// Stats endpoint (protected)
+app.get('/api/stats', requireAuth, meetingController.getStats);
 
-// Meetings and push routes
-app.use('/api/meetings', meetingRoutes);
-app.use('/api/meetings', pushRoutes);
-
-// Items routes:
-// POST /api/meetings/:id/items (add manual item)
-app.post('/api/meetings/:id/items', itemController.createManualItem);
-// PATCH /api/items/:id, DELETE /api/items/:id
-app.use('/api/items', itemRoutes);
-
-// Integrations routes (Phase 5)
-app.use('/api/integrations', integrationRoutes);
-
-// OAuth routes (Step 11 & 12)
+// OAuth routes (registered before requireAuth on /api/integrations so callbacks stay accessible)
 app.get('/api/auth/jira', integrationController.startJiraAuth);
 app.get('/api/auth/jira/callback', integrationController.jiraCallback);
 app.get('/api/integrations/jira/callback', integrationController.jiraCallback);
 app.get('/api/auth/trello', integrationController.startTrelloAuth);
 app.get('/api/auth/trello/callback', integrationController.trelloCallback);
 app.get('/api/integrations/trello/callback', integrationController.trelloCallback);
+
+// Meetings and push routes (protected)
+app.use('/api/meetings', requireAuth, meetingRoutes);
+app.use('/api/meetings', requireAuth, pushRoutes);
+
+// Items routes (protected):
+// POST /api/meetings/:id/items (add manual item)
+app.post('/api/meetings/:id/items', requireAuth, itemController.createManualItem);
+// PATCH /api/items/:id, DELETE /api/items/:id
+app.use('/api/items', requireAuth, itemRoutes);
+
+// Integrations routes (protected)
+app.use('/api/integrations', requireAuth, integrationRoutes);
 
 // 404 handler
 app.use((_req, res) => {

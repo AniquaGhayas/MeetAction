@@ -13,13 +13,38 @@ function resolveUserId(req: AuthRequest, explicit?: string): string {
   return explicit || req.user?.id || 'default_user';
 }
 
+function sanitizeIntegration(integration: {
+  id: string;
+  userId: string;
+  provider: 'jira' | 'trello';
+  connected: boolean;
+  instanceUrl?: string;
+  apiKey?: string;
+  accessToken?: string;
+  refreshToken?: string;
+  connectedAt?: string;
+}) {
+  return {
+    id: integration.id,
+    userId: integration.userId,
+    provider: integration.provider,
+    connected: integration.connected,
+    instanceUrl: integration.instanceUrl,
+    hasToken: !!(integration.accessToken || integration.apiKey),
+    connectedAt: integration.connectedAt,
+  };
+}
+
 export const integrationController = {
   // GET /api/integrations
   async getIntegrations(req: AuthRequest, res: Response) {
     try {
       const userId = resolveUserId(req, req.query.userId as string);
       const integrations = await db.getIntegrations(userId);
-      return res.json({ success: true, integrations });
+      return res.json({
+        success: true,
+        integrations: integrations.map(sanitizeIntegration),
+      });
     } catch (err: any) {
       return res.status(500).json({ error: 'Failed to fetch integrations', details: err.message });
     }
@@ -60,7 +85,7 @@ export const integrationController = {
         connectedAt: new Date().toISOString(),
       });
 
-      return res.json({ success: true, integration: updated });
+      return res.json({ success: true, integration: sanitizeIntegration(updated) });
     } catch (err: any) {
       return res.status(500).json({ error: 'Failed to update integration', details: err.message });
     }
