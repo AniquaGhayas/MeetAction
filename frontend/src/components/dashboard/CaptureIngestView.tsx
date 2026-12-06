@@ -220,35 +220,38 @@ export const CaptureIngestView: React.FC<CaptureIngestViewProps> = ({
     }
   };
 
+  const SUPPORTED_FILE_REGEX = /\.(mp3|wav|m4a|webm|ogg|flac|aac|txt|vtt|srt|md|json|docx|pdf)$/i;
+
+  const acceptSelectedFile = (file: File) => {
+    if (!SUPPORTED_FILE_REGEX.test(file.name)) {
+      setProcessingStatus(
+        `Error: "${file.name}" is not a supported format. Allowed: .mp3, .wav, .m4a, .webm, .ogg, .flac, .aac, .txt, .vtt, .srt, .md, .json, .docx, .pdf.`
+      );
+      return;
+    }
+    setProcessingStatus(null);
+    setSelectedRawFile(file);
+    setUploadedFile({
+      name: file.name,
+      size: `${(file.size / (1024 * 1024)).toFixed(2)} MB`,
+      type: file.type || 'Media/Text',
+    });
+    if (!meetingTitle) {
+      setMeetingTitle(file.name.replace(/\.[^/.]+$/, '').replace(/[-_]/g, ' '));
+    }
+  };
+
   const handleFileDrop = (e: React.DragEvent) => {
     e.preventDefault();
     setIsDragging(false);
     if (e.dataTransfer.files && e.dataTransfer.files[0]) {
-      const file = e.dataTransfer.files[0];
-      setSelectedRawFile(file);
-      setUploadedFile({
-        name: file.name,
-        size: `${(file.size / (1024 * 1024)).toFixed(2)} MB`,
-        type: file.type || 'Media/Text',
-      });
-      if (!meetingTitle) {
-        setMeetingTitle(file.name.replace(/\.[^/.]+$/, '').replace(/[-_]/g, ' '));
-      }
+      acceptSelectedFile(e.dataTransfer.files[0]);
     }
   };
 
   const handleFileInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files[0]) {
-      const file = e.target.files[0];
-      setSelectedRawFile(file);
-      setUploadedFile({
-        name: file.name,
-        size: `${(file.size / (1024 * 1024)).toFixed(2)} MB`,
-        type: file.type || 'Media/Text',
-      });
-      if (!meetingTitle) {
-        setMeetingTitle(file.name.replace(/\.[^/.]+$/, '').replace(/[-_]/g, ' '));
-      }
+      acceptSelectedFile(e.target.files[0]);
     }
   };
 
@@ -512,7 +515,7 @@ export const CaptureIngestView: React.FC<CaptureIngestViewProps> = ({
                 type="file"
                 ref={fileInputRef}
                 onChange={handleFileInputChange}
-                accept=".mp3,.wav,.m4a,.webm,.txt,.vtt,.srt,.json,.docx,.doc,.pdf"
+                accept=".mp3,.wav,.m4a,.webm,.txt,.vtt,.srt,.json,.docx,.pdf"
                 className="hidden"
               />
 

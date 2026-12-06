@@ -15,6 +15,7 @@ export const config = {
   dataDir: path.resolve(__dirname, '../../data'),
   openaiApiKey: (process.env.OPENAI_API_KEY || '').trim(),
   anthropicApiKey: (process.env.ANTHROPIC_API_KEY || '').trim(),
+  geminiApiKey: (process.env.GEMINI_API_KEY || '').trim(),
   deepgramApiKey: (process.env.DEEPGRAM_API_KEY || '').trim(),
   assemblyAiApiKey: (process.env.ASSEMBLYAI_API_KEY || '').trim(),
   sttProvider: (process.env.STT_PROVIDER || 'deepgram').trim(),

@@ -10,8 +10,7 @@ export interface AuthRequest extends Request {
 }
 
 /**
- * Middleware that extracts user from JWT if present
- * Falls back to default_user if not present, ensuring backward compatibility
+ * Middleware that extracts user from JWT if present (leaves req.user undefined if absent)
  */
 export function authenticate(req: AuthRequest, _res: Response, next: NextFunction) {
   const authHeader = req.headers.authorization;
@@ -24,21 +23,13 @@ export function authenticate(req: AuthRequest, _res: Response, next: NextFunctio
         email: decoded.email,
         name: decoded.name,
       };
-      return next();
     }
   }
-
-  // Fallback to default user context
-  req.user = {
-    id: 'default_user',
-    email: 'user@meetaction.local',
-    name: 'Workspace User',
-  };
   next();
 }
 
 /**
- * Strict authentication guard for endpoints requiring authenticated session
+ * Strict authentication guard for endpoints requiring an authenticated session
  */
 export function requireAuth(req: AuthRequest, res: Response, next: NextFunction) {
   const authHeader = req.headers.authorization;

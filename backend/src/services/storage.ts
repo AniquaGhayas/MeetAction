@@ -51,10 +51,9 @@ const fileFilter = (
     'application/octet-stream',
     'application/pdf',
     'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-    'application/msword',
   ];
 
-  const allowedExtRegex = /\.(mp3|wav|m4a|webm|ogg|flac|aac|txt|vtt|srt|md|json|docx|doc|pdf)$/i;
+  const allowedExtRegex = /\.(mp3|wav|m4a|webm|ogg|flac|aac|txt|vtt|srt|md|json|docx|pdf)$/i;
 
   if (
     allowedAudio.includes(file.mimetype) ||

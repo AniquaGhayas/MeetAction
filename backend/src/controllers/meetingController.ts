@@ -13,7 +13,10 @@ export const meetingController = {
     try {
       const title = req.body.title || 'Untitled Meeting';
       const destination = req.body.destination || 'jira';
-      const userId = req.user?.id || req.body.userId || 'default_user';
+      const userId = req.user?.id;
+      if (!userId) {
+        return res.status(401).json({ error: 'Authentication required' });
+      }
       const file = req.file;
 
       let sourceType: SourceType = 'text';

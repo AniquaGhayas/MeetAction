@@ -13,6 +13,7 @@ function App() {
       const params = new URLSearchParams(hash.slice(queryIdx + 1));
       const oauthToken = params.get('token');
       if (oauthToken) {
+        authToken.clear();
         authToken.set(oauthToken);
         params.delete('token');
         const cleanHash = hash.slice(0, queryIdx) + (params.toString() ? `?${params.toString()}` : '');
@@ -21,7 +22,7 @@ function App() {
     }
 
     const lowerHash = window.location.hash.toLowerCase();
-    if (lowerHash === '#login') return 'login';
+    if (lowerHash.startsWith('#login')) return 'login';
     if (!authToken.get()) return 'login';
     return 'dashboard';
   });

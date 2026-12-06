@@ -157,77 +157,10 @@ class Database {
 
   async connect(): Promise<void> {
     await prisma.$connect();
-    await this.seedInitialData();
   }
 
   async disconnect(): Promise<void> {
     await prisma.$disconnect();
-  }
-
-  async seedInitialData(): Promise<void> {
-    try {
-      const existingDefault = await prisma.user.findUnique({
-        where: { id: 'default_user' },
-      });
-
-      if (!existingDefault) {
-        await prisma.user.create({
-          data: {
-            id: 'default_user',
-            email: 'aniquaghayas60@gmail.com',
-            name: 'Aniqua Ghayas',
-            passwordHash: hashPassword('password123'),
-          },
-        });
-      }
-
-      const existingIntegrations = await prisma.integration.findMany({
-        where: { userId: 'default_user' },
-      });
-
-      if (existingIntegrations.length === 0) {
-        const now = new Date();
-        await prisma.integration.createMany({
-          data: [
-            {
-              id: 'int-default_user-jira',
-              userId: 'default_user',
-              provider: 'jira',
-              connected: !!(config.jira.clientId && config.jira.clientSecret),
-              instanceUrl: config.jira.instanceUrl || '',
-              connectedAt: now,
-            },
-            {
-              id: 'int-default_user-trello',
-              userId: 'default_user',
-              provider: 'trello',
-              connected: !!(config.trello.apiKey && config.trello.apiSecret),
-              apiKey: config.trello.apiKey ? encryptToken(config.trello.apiKey) : '',
-              connectedAt: now,
-            },
-          ],
-          skipDuplicates: true,
-        });
-      }
-    } catch (err: any) {
-      console.warn('[Database] Initial seed skipped (PostgreSQL unreachable or not migrated yet):', err.message);
-    }
-  }
-
-  private async ensureUserExists(userId: string): Promise<void> {
-    if (userId === 'default_user') {
-      const existing = await prisma.user.findUnique({ where: { id: 'default_user' } });
-      if (!existing) {
-        await prisma.user.create({
-          data: {
-            id: 'default_user',
-            email: 'aniquaghayas60@gmail.com',
-            name: 'Aniqua Ghayas',
-            passwordHash: hashPassword('password123'),
-          },
-        });
-      }
-    }
   }
 
   // Users
@@ -278,7 +211,6 @@ class Database {
   }
 
   async saveMeeting(meeting: Meeting): Promise<Meeting> {
-    await this.ensureUserExists(meeting.userId);
     const row = await prisma.meeting.upsert({
       where: { id: meeting.id },
       update: {
@@ -530,7 +462,8 @@ class Database {
   }
 
   // Integrations with AES-256 Token Encryption at rest (FR27)
-  async getIntegrations(userId: string = 'default_user'): Promise<Integration[]> {
+  async getIntegrations(userId: string): Promise<Integration[]> {
+    if (!userId) return [];
     const rows = await prisma.integration.findMany({
       where: { userId },
       orderBy: { provider: 'asc' },
@@ -539,8 +472,6 @@ class Database {
   }
 
   async saveIntegration(integration: Integration): Promise<Integration> {
-    await this.ensureUserExists(integration.userId);
-
     const encryptedApiKey = integration.apiKey ? encryptToken(integration.apiKey) : null;
     const encryptedAccessToken = integration.accessToken
       ? encryptToken(integration.accessToken)
