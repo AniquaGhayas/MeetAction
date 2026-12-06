@@ -202,7 +202,7 @@ ActionItem
 | LLM Extraction | Anthropic Claude API / OpenAI GPT API (pluggable adapter, structured/JSON output) |
 | Task Tracker APIs | Jira REST API v3 (OAuth 2.0 3LO), Trello REST API (API key + OAuth token) |
 | Auth | JWT-based sessions, or Auth0/Clerk for managed auth |
-| Hosting | Docker containers; Render/Railway/AWS ECS for backend, Vercel/Netlify or S3+CloudFront for frontend |
+| Hosting | Render (backend), Vercel (frontend), Supabase (managed PostgreSQL), Upstash (managed Redis) |
 | Monitoring | Sentry (errors), basic logging via Pino, optional Prometheus/Grafana |
 | CI/CD | GitHub Actions |
 

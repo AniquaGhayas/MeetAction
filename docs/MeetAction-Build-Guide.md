@@ -8,8 +8,8 @@ This walks through building MeetAction from the PRD, in order: environment setup
 
 ### 0.1 Install core tools
 - **Node.js (LTS)** — includes npm/npx
-- **PostgreSQL** (local install, or Docker container)
-- **Redis** (for BullMQ job queue — local install or Docker)
+- **PostgreSQL** (managed via **Supabase** using the IPv4 Session Pooler URI)
+- **Redis** (managed via **Upstash Redis** for the BullMQ job queue)
 - **Git**
 - A code editor (VS Code, or Antigravity itself)
 
@@ -25,8 +25,7 @@ This walks through building MeetAction from the PRD, in order: environment setup
 ```
 meetaction/
 ├── backend/           # Node.js API
-├── frontend/          # React app
-├── docker-compose.yml # local Postgres + Redis
+├── frontend/          # React app (includes vercel.json API rewrite)
 └── README.md
 ```
 
@@ -177,20 +176,22 @@ npm install @tanstack/react-query axios tailwindcss
 
 ## Phase 8 — Deployment
 
-### Step 21: Containerize
-- `backend/Dockerfile` — multi-stage build (install → build TS → run)
-- `docker-compose.yml` for local Postgres + Redis (dev only — not used in prod hosting below)
+### Step 21: Provision Managed Services
+- **PostgreSQL:** Supabase (use the IPv4 **Session Pooler** URI for `DATABASE_URL`) and run `npm --prefix backend run prisma:push`.
+- **Redis:** Upstash Redis (`rediss://...` URI for `REDIS_URL`).
+- **Object Storage:** AWS S3 bucket (`meetaction-uploads-asa`) with IAM `s3:PutObject`, `s3:GetObject`, and `s3:DeleteObject` permissions.
 
-### Step 22: Deploy the backend
-- Push to Railway, Render, or AWS ECS
-- Provision a managed PostgreSQL and managed Redis (e.g., Railway's own, or Upstash Redis) instead of self-hosting in prod
-- Set all environment variables there: DB URL, Redis URL, LLM key, STT key, Jira/Trello client secrets, token-encryption key, S3 credentials
-- Point your Jira app's and Trello app's OAuth redirect URIs at the **production** backend URL (you'll likely need a separate Atlassian app or updated redirect list vs. your local dev app)
+### Step 22: Deploy the backend (Render)
+- Create a **Web Service** on Render pointing at `backend/`:
+  - **Build Command:** `npm install --include=dev && npm run prisma:generate && npm run build`
+  - **Start Command:** `npm run start`
+- Set all environment variables from `backend/.env.example`: `DATABASE_URL`, `REDIS_URL`, `JWT_SECRET`, `TOKEN_ENCRYPTION_KEY`, LLM/STT keys, Jira/Trello keys, and AWS S3 credentials.
+- Update `ATLASSIAN_CALLBACK_URL` and `TRELLO_CALLBACK_URL` (and your Atlassian Developer Console callback list) to your live Render URL.
 
-### Step 23: Deploy the frontend
-- Push to Vercel or Netlify, pointed at `frontend/`
-- Set the production API base URL as a build-time env var (`VITE_API_URL`)
-- Confirm CORS on the backend allows the deployed frontend's origin
+### Step 23: Deploy the frontend (Vercel)
+- Create a project on Vercel pointed at `frontend/` (`npm run build`, output `dist`).
+- Use `frontend/vercel.json` rewrites so `/api/*` and `/uploads/*` proxy directly to your Render backend URL.
+- Set `FRONTEND_URL` and `CORS_ORIGIN` on Render to your deployed Vercel origin.
 
 ### Step 24: CI/CD
 - GitHub Actions workflow: on push to `main` → run tests → build → deploy backend and frontend (via Railway/Render/Vercel's GitHub integration, or explicit deploy steps)
