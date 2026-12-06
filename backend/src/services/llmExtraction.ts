@@ -46,7 +46,8 @@ STRICT FILTERING RULES:
   2. Greetings, small talk, or meeting-navigation phrases (e.g., "Thanks everyone", "Can you hear me?", "Let's move to the next slide").
   3. General opinions, facts, or problem descriptions without a commitment to act (e.g., "The dashboard looks clean", "Render sleeps after 15 minutes").
   4. Vague hypothetical ideas with no owner or decision ("Maybe someday we could rewrite it").
-- Keep distinct tasks separate rather than merging unrelated tasks, and only include items with confidence >= 70.
+- Be selective: most sentences in a meeting are NOT action items. If a sentence is informational, descriptive, conversational, or ambiguous, DO NOT extract it.
+- Keep distinct tasks separate rather than merging unrelated tasks, and only include high-confidence items (confidence >= 80).
 
 Return ONLY a valid JSON object with an "items" array matching this exact schema:
 {
@@ -132,70 +133,7 @@ ${formattedTranscript.slice(0, 45000)}`;
     }
   }
 
-  // 2. Try OpenAI if Gemini didn't produce results and OpenAI key exists
-  if (extractedRaw.length === 0 && config.openaiApiKey) {
-    try {
-      console.log('[LLM Service] Calling OpenAI for structured extraction...');
-      const res = await fetch('https://api.openai.com/v1/chat/completions', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${config.openaiApiKey}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          model: 'gpt-4o-mini',
-          messages: [{ role: 'user', content: extractionPrompt }],
-          temperature: 0.1,
-          response_format: { type: 'json_object' },
-        }),
-      });
-
-      if (res.ok) {
-        const data: any = await res.json();
-        const content = data.choices?.[0]?.message?.content || '{}';
-        extractedRaw = parseLlmJson(content);
-      } else {
-        const errText = await res.text().catch(() => '');
-        console.warn(`[LLM Service] OpenAI returned ${res.status}: ${errText}`);
-      }
-    } catch (err) {
-      console.warn('[LLM Service] OpenAI call error:', err);
-    }
-  }
-
-  // 2. Try Anthropic Claude if OpenAI didn't produce results and Anthropic key exists
-  if (extractedRaw.length === 0 && config.anthropicApiKey) {
-    try {
-      console.log('[LLM Service] Calling Anthropic Claude for structured extraction...');
-      const res = await fetch('https://api.anthropic.com/v1/messages', {
-        method: 'POST',
-        headers: {
-          'x-api-key': config.anthropicApiKey,
-          'anthropic-version': '2023-06-01',
-          'content-type': 'application/json',
-        },
-        body: JSON.stringify({
-          model: 'claude-3-5-haiku-latest',
-          max_tokens: 4096,
-          temperature: 0.1,
-          messages: [{ role: 'user', content: extractionPrompt }],
-        }),
-      });
-
-      if (res.ok) {
-        const data: any = await res.json();
-        const content = data.content?.[0]?.text || '{}';
-        extractedRaw = parseLlmJson(content);
-      } else {
-        const errText = await res.text().catch(() => '');
-        console.warn(`[LLM Service] Anthropic returned ${res.status}: ${errText}`);
-      }
-    } catch (err) {
-      console.warn('[LLM Service] Anthropic call error:', err);
-    }
-  }
-
-  // 3. Enhanced semantic rule extractor fallback (handles spoken audio, bullets, PDFs, and raw text)
+  // 2. Enhanced semantic rule extractor fallback (handles spoken audio, bullets, PDFs, and raw text)
   if (extractedRaw.length === 0) {
     console.log('[LLM Service] Running enhanced semantic rule extraction...');
     extractedRaw = runSemanticRuleExtraction(turns, rawTranscript);
@@ -312,7 +250,7 @@ function parseLlmJson(content: string): ExtractedItemPayload[] {
         it &&
         typeof it.description === 'string' &&
         it.description.trim().length > 0 &&
-        (typeof it.confidence !== 'number' || it.confidence >= 70)
+        (typeof it.confidence !== 'number' || it.confidence >= 80)
     );
   } catch {
     return [];
@@ -399,10 +337,9 @@ export function runSemanticRuleExtraction(
     `^(?:[-*•\\u2022]|\\[\\s*\\]|\\d+[.)])\\s*((?:${actionVerbs})\\b.+)$`,
     'i'
   );
-  const directCommitmentRegex = /(?:^|\b)(?:I will|I'll|I can|I'm going to|I am going to|let me|I'll make sure to|I will make sure to|we will|we'll|we need to|we should|we must|we have to|we're going to|let's|need to|have to|must|should|going to)\s+(.+)/i;
-  const delegationRegex = /(?:^|\b)(?:can you|could you|would you|will you|please|make sure to|make sure you|ensure|verify|own|take care of|handle)\s+(.+)/i;
+  const directCommitmentRegex = /(?:^|\b)(?:I will|I'll|I can handle|let me|we will|we'll|we need to|we must|I'm going to|I am going to)\s+(.+)/i;
+  const delegationRegex = /(?:^|\b)(?:can you|could you|would you|will you|please|make sure to|make sure you)\s+(.+)/i;
   const namedPersonTaskRegex = /\b([A-Z][a-z]{2,}(?:\s+[A-Z][a-z]{2,})?)\b(?:,?\s+(?:can you|could you|would you|will|should|needs to|has to|must|is going to|please)\s+|:\s+)(.+)/;
-  const imperativeClauseRegex = new RegExp(`^(?:${actionVerbs})\\b\\s+.{5,}`, 'i');
 
   const datePatterns = [
     /(?:by|before|on|until|due)\s+(Thursday(?:\s+(?:at\s+)?\d+\s*(?:PM|AM))?)/i,
@@ -458,9 +395,6 @@ export function runSemanticRuleExtraction(
       } else if (bulletMatch) {
         matchedText = bulletMatch[1];
         confidence = 88;
-      } else if (imperativeClauseRegex.test(clause)) {
-        matchedText = clause;
-        confidence = 84;
       }
 
       if (!matchedText) continue;
