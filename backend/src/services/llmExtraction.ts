@@ -65,72 +65,50 @@ Return ONLY a valid JSON object with an "items" array matching this exact schema
 Transcript:
 ${formattedTranscript.slice(0, 45000)}`;
 
-  // 1. Try Google Gemini if API key exists (free tier, 1M context, native JSON schema)
-  if (config.geminiApiKey) {
-    const geminiModels = ['gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-3.0-flash'];
-    for (const model of geminiModels) {
+  // 1. Try Groq if API key exists (fast free tier, works from all server regions)
+  if (config.groqApiKey) {
+    const groqModels = ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant'];
+    for (const model of groqModels) {
       if (extractedRaw.length > 0) break;
-      for (let attempt = 0; attempt < 2; attempt++) {
-        try {
-          console.log(`[LLM Service] Calling Google Gemini (${model}, attempt ${attempt + 1}) for structured extraction...`);
-          const res = await fetch(
-            `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(config.geminiApiKey)}`,
-            {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                contents: [{ parts: [{ text: extractionPrompt }] }],
-                generationConfig: {
-                  temperature: 0.1,
-                  responseMimeType: 'application/json',
-                  responseSchema: {
-                    type: 'OBJECT',
-                    properties: {
-                      items: {
-                        type: 'ARRAY',
-                        items: {
-                          type: 'OBJECT',
-                          properties: {
-                            description: { type: 'STRING' },
-                            assignee: { type: 'STRING' },
-                            due_date: { type: 'STRING' },
-                            source_snippet: { type: 'STRING' },
-                            confidence: { type: 'INTEGER' },
-                          },
-                          required: ['description', 'assignee', 'due_date', 'source_snippet'],
-                        },
-                      },
-                    },
-                    required: ['items'],
-                  },
-                },
-              }),
-            }
-          );
+      try {
+        console.log(`[LLM Service] Calling Groq (${model}) for structured extraction...`);
+        const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${config.groqApiKey}`,
+          },
+          body: JSON.stringify({
+            model,
+            temperature: 0.1,
+            response_format: { type: 'json_object' },
+            messages: [
+              {
+                role: 'system',
+                content:
+                  'You extract only genuine, actionable tasks from meeting transcripts and return strictly valid JSON matching the requested schema.',
+              },
+              { role: 'user', content: extractionPrompt },
+            ],
+          }),
+        });
 
-          if (res.ok) {
-            const data: any = await res.json();
-            const content = data.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
-            extractedRaw = parseLlmJson(content);
-            if (extractedRaw.length > 0) {
-              console.log(`[LLM Service] Gemini (${model}) extracted ${extractedRaw.length} action items.`);
-            }
-            break;
-          } else {
-            const errText = await res.text().catch(() => '');
-            console.warn(`[LLM Service] Gemini (${model}) returned ${res.status}: ${errText}`);
-            if (res.status === 503 && attempt === 0) {
-              await new Promise((r) => setTimeout(r, 1200));
-              continue;
-            }
-            break;
-          }
-        } catch (err) {
-          console.warn(`[LLM Service] Gemini (${model}) call error:`, err);
+        if (res.ok) {
+          const data: any = await res.json();
+          const content = data.choices?.[0]?.message?.content || '{}';
+          extractedRaw = parseLlmJson(content);
+          console.log(`[LLM Service] Groq (${model}) extracted ${extractedRaw.length} action items.`);
           break;
+        } else {
+          const errText = await res.text().catch(() => '');
+          console.warn(`[LLM Service] Groq (${model}) returned ${res.status}: ${errText}`);
         }
+      } catch (err) {
+        console.warn(`[LLM Service] Groq (${model}) call error:`, err);
       }
     }
+  } else {
+    console.warn('[LLM Service] GROQ_API_KEY is not configured; falling back to semantic rule extraction.');
   }
 
   // 2. Enhanced semantic rule extractor fallback (handles spoken audio, bullets, PDFs, and raw text)
@@ -339,7 +317,10 @@ export function runSemanticRuleExtraction(
   );
   const directCommitmentRegex = /(?:^|\b)(?:I will|I'll|I can handle|let me|we will|we'll|we need to|we must|I'm going to|I am going to)\s+(.+)/i;
   const delegationRegex = /(?:^|\b)(?:can you|could you|would you|will you|please|make sure to|make sure you)\s+(.+)/i;
-  const namedPersonTaskRegex = /\b([A-Z][a-z]{2,}(?:\s+[A-Z][a-z]{2,})?)\b(?:,?\s+(?:can you|could you|would you|will|should|needs to|has to|must|is going to|please)\s+|:\s+)(.+)/;
+  const namedPersonTaskRegex = new RegExp(
+    `\\b([A-Z][a-z]{2,}(?:\\s+[A-Z][a-z]{2,})?)\\b(?:,?\\s+(?:can you|could you|would you|will|should|needs to|has to|must|is going to|please)\\s+|:\\s+(?=(?:${actionVerbs}|please|can you|could you|will|should|needs to|has to|must)\\b))(.+)`,
+    'i'
+  );
 
   const datePatterns = [
     /(?:by|before|on|until|due)\s+(Thursday(?:\s+(?:at\s+)?\d+\s*(?:PM|AM))?)/i,
@@ -360,9 +341,13 @@ export function runSemanticRuleExtraction(
       .filter((s) => s.length > 6);
 
     for (const clause of clauses) {
-      // Skip non-actionable chatter, past-tense status updates, and meeting navigation phrases
+      // Skip non-actionable chatter, greetings, past-tense status updates, and meeting navigation phrases
+      const strippedClause = clause.replace(/^(?:\[\d{1,2}:\d{2}(?::\d{2})?\]\s*)?(?:[A-Z][a-zA-Z .,'-]{1,30}:\s*)?/, '').trim();
       if (
-        /\b(already|yesterday|last week|was fixed|was deployed|have already|can you hear|can you see my screen|move to the next|next slide|let's start|let's begin|let's wrap up|thank you|thanks everyone)\b/i.test(
+        /^(?:hi|hello|hey|good\s+(?:morning|afternoon|evening)|morning|bye|goodbye|see\s+you|take\s+care|how\s+(?:are\s+you|is\s+everybody|is\s+everyone)|doing\s+(?:great|well|good)|nice\s+to\s+meet)\b/i.test(
+          strippedClause
+        ) ||
+        /\b(already|yesterday|last week|was fixed|was deployed|have already|can you hear|can you see my screen|move to the next|next slide|let's start|let's begin|let's wrap up|thank you|thanks everyone|have a wonderful|rest of your day)\b/i.test(
           clause
         )
       ) {
